@@ -205,7 +205,7 @@ void normalize_native_slot_encodings(json &project, const SourceDialect &source,
     std::vector<std::string> process, filament, printer;
     for (const auto &key : tokens) {
         if (key == "printer_settings_id") printer.push_back(key);
-        else if (materials.is_material(key)) filament.push_back(key);
+        else if (is_material_domain(materials.source_domain(source, key))) filament.push_back(key);
         else process.push_back(key);
     }
     *differences = json::array_t(count + 2, render_difference_tokens(filament));
@@ -342,8 +342,8 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
             if (n != 2 * count) fail(key, domain, n, "expected a load/unload pair per slot");
             layout = ranges_from(Widths(count, 2));
         } else {
-            const auto role = native_slot_domain(source.slicer, source.version, key);
-            if (role == NativeSlotDomain::fixed) continue;
+            const auto role = materials.source_domain(source, key);
+            if (role == NativeSlotDomain::fixed || role == NativeSlotDomain::unknown) continue;
             if (role == NativeSlotDomain::device) {
                 domain = SlotDomain::device;
                 if (!value.is_array() || n < count) fail(key, domain, n, "missing device values");
@@ -365,9 +365,6 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
                 else if (n == std::accumulate(widths.begin(), widths.end(), std::size_t{0})) layout = ranges_from(widths);
                 else fail(key, domain, n, "material variant values do not match the owner table");
             } else {
-                const auto rule = materials.rules().find(key);
-                if (role == NativeSlotDomain::unknown &&
-                    (rule == materials.rules().end() || !rule->second.material_source_override)) continue;
                 if (!value.is_array()) continue; // The native filament schema also contains scalar options.
                 if (n == count) layout = ranges_from(Widths(count, 1));
                 else if (bbl && n == 1 && neutral_mixed_default(key, value.front()))

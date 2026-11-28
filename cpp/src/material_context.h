@@ -56,6 +56,7 @@ public:
     explicit MaterialContext(const nlohmann::json &snapshot);
     static MaterialContext for_target(const nlohmann::json &target);
     const TargetDialect &target() const { return target_; }
+    NativeSlotDomain source_domain(const SourceDialect &source, std::string_view key) const;
     bool is_material(std::string_view key) const;
     bool copies_material(std::string_view key) const;
     void complete_defaults(nlohmann::json &project) const;

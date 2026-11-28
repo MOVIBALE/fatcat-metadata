@@ -573,6 +573,24 @@ class OrcaSavedFormatTests(unittest.TestCase):
         legacy = json.dumps({**self.target, "source_version": "2.2.4"})
         self.assertEqual(json.loads(fatcat.read_project_layout(raw, legacy))["extruder_count"], 2)
 
+    def test_foreign_target_keeps_the_producers_field_domains(self):
+        # This option is present in Orca's bundled BBL presets. Orca keeps it
+        # opaque, while Bambu's target contract declares material variant groups.
+        project = {**self.project, "filament_pre_cooling_temperature": ["170", "175", "180", "185"]}
+        for slicer, version in (("FlashStudio", "1.7.19"), ("BambuStudio", TARGET_VERSION)):
+            selector = {"slicer_id": slicer, "application_version": version}
+            for xml, hints in ((None, {"source_slicer": "OrcaSlicer"}), (self.xml, {})):
+                with self.subTest(target=slicer, xml=bool(xml)):
+                    selected = json.dumps({**selector, **hints})
+                    metadata = json.loads(fatcat.read_source_metadata(json.dumps(project), "<config/>", selected, xml))
+                    self.assertEqual(metadata["project_settings"], project)
+                    self.assertEqual([s["preview_color"] for s in metadata["slots"]], project["filament_colour"])
+                    broken = {**project, self.speeds: ["0", "1", "1"]}
+                    with self.assertRaises(fatcat.ProjectValidationError) as raised:
+                        fatcat.read_source_metadata(json.dumps(broken), "<config/>", selected, xml)
+                    self.assertEqual(raised.exception.detail["field"], self.speeds)
+                    self.assertEqual(raised.exception.detail["source_version"], "2.4.2")
+
     def test_reorder_and_merge_use_each_sources_version(self):
         project = self.project
         expected = project[self.speeds][2:] + project[self.speeds][:2]

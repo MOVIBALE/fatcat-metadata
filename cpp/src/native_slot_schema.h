@@ -8,6 +8,11 @@ namespace fatcat::detail {
 
 enum class NativeSlotDomain { unknown, material, variant, device, fixed };
 
+constexpr bool is_material_domain(NativeSlotDomain domain) {
+    return domain == NativeSlotDomain::material || domain == NativeSlotDomain::variant ||
+           domain == NativeSlotDomain::device;
+}
+
 // For an unknown version use only a consistent role among that slicer's indexed definitions.
 NativeSlotDomain native_slot_domain(std::string_view slicer, std::string_view version,
                                     std::string_view key);

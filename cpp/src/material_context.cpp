@@ -22,15 +22,24 @@ MaterialContext MaterialContext::for_target(const nlohmann::json &target) {
     return result;
 }
 
+NativeSlotDomain MaterialContext::source_domain(const SourceDialect &source, std::string_view key) const {
+    const auto role = native_slot_domain(source.slicer, source.version, key);
+    if (role != NativeSlotDomain::unknown) return role;
+    // A snapshot can declare additional material options for its own producer.
+    // The same key in a foreign project can be an opaque vendor extension.
+    if (source.slicer != target_.application.slicer ||
+        (!source.version.empty() && source.version != target_.application.version)) return role;
+    const auto rule = rules_.find(key);
+    return rule != rules_.end() && rule->second.material_source_override ? NativeSlotDomain::material : role;
+}
+
 bool MaterialContext::is_material(std::string_view key) const {
     const auto rule = rules_.find(key);
     if (rule != rules_.end()) {
         return rule->second.material_source_override || rule->second.selection == "slot_index" ||
                key == "filament_colour" || key == "filament_multi_colour";
     }
-    const auto role = native_slot_domain(target_.application.slicer, target_.application.version, key);
-    return role == NativeSlotDomain::material || role == NativeSlotDomain::variant ||
-           role == NativeSlotDomain::device;
+    return is_material_domain(native_slot_domain(target_.application.slicer, target_.application.version, key));
 }
 
 bool MaterialContext::copies_material(std::string_view key) const {
