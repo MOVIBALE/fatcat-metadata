@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.18)
 
-project(fatcat_3mf_metadata_cpp VERSION 0.1.8 LANGUAGES CXX)
+project(fatcat_3mf_metadata_cpp VERSION 0.1.9 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -115,6 +115,8 @@ add_library(fatcat_metadata_core STATIC
     src/project_settings.cpp
     src/project_settings_merge.cpp
     src/material_context.cpp
+    src/project_layout.cpp
+    src/native_slot_schema.cpp
     src/project_settings_overrides.cpp
     src/native_project_source.cpp
     src/native_material_selection.cpp

@@ -84,6 +84,8 @@ class H3CNativeSourceTests(unittest.TestCase):
         projects, palette = self.mixed_sources()
         project = self.merge(projects, palette)
         project["filament_settings_id"] = ["My PLA", "My TPU"]
+        # None of the names, parents or public material IDs identifies a native preset.
+        project.pop("filament_ids", None)
         request = self.request()
         request.pop("project_source")
         request.update(hardware_mode="preserve_source", source_materials=palette[::-1],

@@ -21,6 +21,7 @@
 #include "difference_index.h"
 #include "filament_projection.h"
 #include "material_context.h"
+#include "project_layout.h"
 #include "project_settings_internal.h"
 #include "project_settings_merge.h"
 #include "project_settings_overrides.h"
@@ -73,6 +74,8 @@ void validate_request_keys(const json &request, const json &target) {
     static const std::set<std::string> allowed = {
         "slicer_id",
         "application_version",
+        "source_slicer",
+        "source_version",
         "machine_uid",
         "nozzle_uid",
         "build_plate_uid",
@@ -176,7 +179,7 @@ void prepare_registry_only_native_project(json &project,
 }
 
 void select_first_slot_variants(json &project, const json &machine,
-                                 std::size_t slot_count) {
+                                std::size_t slot_count, const detail::MaterialContext &materials) {
     if (!machine.contains("first_variant_per_slot_keys")) {
         return;
     }
@@ -185,14 +188,12 @@ void select_first_slot_variants(json &project, const json &machine,
     for (const auto &key : string_array(machine.at("first_variant_per_slot_keys"),
                                         "machine.first_variant_per_slot_keys")) {
         auto found = project.find(key);
-        if (found == project.end() || !found->is_array() ||
-            found->size() != slot_count * 2) {
+        if (found == project.end() || !found->is_array() || found->size() <= slot_count) {
             continue;
         }
         json selected = json::array();
-        for (std::size_t slot = 0; slot < slot_count; ++slot) {
-            selected.push_back(found->at(slot * 2));
-        }
+        const auto layout = materials.layout(project, key, slot_count);
+        for (const auto &range : layout.slots) selected.push_back(found->at(range.begin));
         *found = std::move(selected);
     }
 }
@@ -207,14 +208,17 @@ struct FilamentSelection {
 };
 
 std::size_t source_slot(const json &value, std::size_t source_count,
-                         const std::string &context) {
+                        const std::string &context, const detail::ProjectLayout *layout = nullptr,
+                        const char *field = "filament_source_slots", std::size_t length = 0) {
     if (!value.is_number_unsigned() || value.get<std::uint64_t>() >= source_count) {
+        if (layout) layout->fail(field, detail::SlotDomain::material, length, "source slot is out of range");
         invalid(context + " must be an unsigned source slot less than the source filament count");
     }
     return value.get<std::size_t>();
 }
 
-FilamentSelection filament_selection(const json &request, std::size_t source_count) {
+FilamentSelection filament_selection(const json &request, std::size_t source_count,
+                                    const detail::ProjectLayout *layout = nullptr) {
     FilamentSelection selection;
     selection.source_count = source_count;
     selection.output_count = source_count;
@@ -229,6 +233,7 @@ FilamentSelection filament_selection(const json &request, std::size_t source_cou
     if (request.contains("filament_colour")) {
         requested_count = string_array(request.at("filament_colour"), "request.filament_colour", false).size();
     }
+    if (layout && !selection.compact) selection.output_count = std::max(requested_count, source_count);
     if (selection.compact) {
         if (requested_count == 0) {
             invalid("compact request.filament_colour must contain at least one slot");
@@ -242,19 +247,25 @@ FilamentSelection filament_selection(const json &request, std::size_t source_cou
     }
     if (request.contains("default_filament_source_slot")) {
         selection.default_source = source_slot(request.at("default_filament_source_slot"), source_count,
-                                               "request.default_filament_source_slot");
+                                               "request.default_filament_source_slot", layout,
+                                               "default_filament_source_slot", 1);
     }
     selection.material_sources.resize(selection.output_count);
     if (request.contains("filament_source_slots")) {
         const auto &sources = request.at("filament_source_slots");
         if (!sources.is_array() || requested_count == 0 ||
-            (!selection.compact && requested_count > source_count) || sources.size() != requested_count) {
+            (!layout && !selection.compact && requested_count > source_count) || sources.size() != requested_count) {
+            if (layout) layout->fail("filament_source_slots", detail::SlotDomain::material,
+                sources.is_array() ? sources.size() : 0, "selection length differs from the palette");
             invalid("request.filament_source_slots must match the nonempty filament_colour slots");
         }
         for (std::size_t i = 0; i < sources.size(); ++i) {
             if (!sources.at(i).is_null()) {
                 selection.material_sources[i] = source_slot(sources.at(i), source_count,
-                                                            "request.filament_source_slots[" + std::to_string(i) + "]");
+                                                            "request.filament_source_slots[" + std::to_string(i) + "]",
+                                                            layout, "filament_source_slots", sources.size());
+            } else if (layout) {
+                selection.material_sources[i] = selection.default_source;
             }
         }
     }
@@ -439,7 +450,7 @@ void compose_filament_arrays(json &project, const json &request, const json &dia
                     if (material_copy && selection.material_sources.at(slot)) from = *selection.material_sources.at(slot);
                     if (from >= layout.slots.size()) invalid("project." + key + " does not contain the requested material source slot");
                     const auto range = layout.slots.at(from);
-                    const bool first_variant = range.size == 2 && contains_string(first_variants, key);
+                    const bool first_variant = range.size > 1 && contains_string(first_variants, key);
                     const auto output_width = first_variant ? 1 :
                         (!selection.compact || retain_groups || contains_string(default_groups, key) ? range.size : 1);
                     output_layouts[key].slots.push_back({resized.size(), output_width});
@@ -1063,7 +1074,7 @@ std::string compose_project_settings(std::string_view base_project_json,
     const json canonical = detail::parse_json_object<ProjectSettingsError>(canonical_json, "canonical data");
     const json target = detail::parse_json_object<ProjectSettingsError>(target_json, "target data");
     if (detail::prusa::is_target(target)) return detail::prusa::compose(project, request, target).dump();
-    const detail::MaterialContext materials(target.at("package_dialect").at("filament_snapshot"));
+    const auto materials = detail::MaterialContext::for_target(target);
     return detail::compose_project_with_context(std::move(project), std::move(request), canonical, target, materials);
 }
 
@@ -1072,7 +1083,8 @@ std::string detail::compose_project_with_context(json project, json request,
     if (detail::prusa::is_target(target)) return detail::prusa::compose(project, request, target).dump();
     validate_request_keys(request, target);
     detail::resolve_process_overrides(request, target);
-    materials.complete_defaults(project);
+    const auto producer = materials.target().source(project, request);
+    if (!detail::ProjectLayout::describes(project, request, producer)) materials.complete_defaults(project);
     if (request.value("hardware_mode", "target_binding") == "auto" &&
         project.contains("printer_settings_id")) {
         project["print_compatible_printers"] = json::array({project.at("printer_settings_id")});
@@ -1141,6 +1153,7 @@ std::string detail::compose_project_with_context(json project, json request,
     json merged_logical_slots = json::array();
     json mappings = json::array();
     std::size_t slot_count = 0;
+    std::optional<detail::ProjectLayout> native_template;
     if (merging_sources) {
         // Hardware binding does not change the already-composed material shape.
         // Derive the merge plan from actual source fields, as preserve_source does.
@@ -1157,9 +1170,17 @@ std::string detail::compose_project_with_context(json project, json request,
     } else {
         validate_source_hardware(project, machine);
         prepare_registry_only_native_project(project, machine, material_mode, request);
+        if (material_mode == "preserve_template" && detail::ProjectLayout::describes(project, request, producer)) {
+            detail::normalize_native_slot_encodings(project, producer, materials);
+            const auto colours = request.find("filament_colour");
+            auto count = colours != request.end() && colours->is_array() ? colours->size() : 0;
+            if (request.value("filament_slot_mode", "preserve") != "compact" && project.contains("filament_settings_id"))
+                count = std::max(count, project.at("filament_settings_id").size());
+            native_template.emplace(project, producer, materials, count);
+        }
         validate_slots(project, slot_count);
     }
-    const auto selection = filament_selection(request, slot_count);
+    const auto selection = filament_selection(request, slot_count, native_template ? &*native_template : nullptr);
     if (material_mode == "preserve_template" && !merging_sources) {
         validate_preserved_build_plate(project, plate);
     }
@@ -1171,11 +1192,28 @@ std::string detail::compose_project_with_context(json project, json request,
     const bool material_source_selected = std::any_of(
         selection.material_sources.begin(), selection.material_sources.end(),
         [](const auto &slot) { return slot.has_value(); });
-    if (!merging_sources && (selection.compact || material_source_selected)) {
+    if (native_template) {
+        detail::SlotPlan plan;
+        for (std::size_t i = 0; i < selection.output_count; ++i) {
+            const auto fallback = i < slot_count ? i : selection.default_source;
+            plan.source_slots.push_back(selection.material_sources[i].value_or(fallback));
+        }
+        const json source = project;
+        native_template->project(project, source, plan);
+        slot_count = plan.source_slots.size();
+        for (const auto *key : {"filament_colour", "filament_multi_colour"}) {
+            if (!request.contains(key)) continue;
+            const auto &colours = request.at(key);
+            for (std::size_t i = 0; i < std::min(colours.size(), slot_count); ++i) {
+                if (!project.contains(key) || project.at(key).at(i) != colours.at(i))
+                    detail::mark_slot_difference(project, i, key);
+            }
+        }
+    } else if (!merging_sources && (selection.compact || material_source_selected)) {
         compose_filament_arrays(project, request, dialect, machine, selection, changed_keys, materials);
         slot_count = selection.output_count;
     } else if (!merging_sources) {
-        select_first_slot_variants(project, machine, slot_count);
+        select_first_slot_variants(project, machine, slot_count, materials);
     }
 
     if (material_mode == "target_native_preset") {
@@ -1188,11 +1226,13 @@ std::string detail::compose_project_with_context(json project, json request,
         apply_target_native_materials(project, selected_materials, machine);
         clear_native_differences(project, dialect, slot_count, selected_materials, request);
         apply_native_default_material(project, dialect, slot_count);
-    } else if (material_source_selected) {
+    } else if (material_source_selected && !native_template) {
         apply_selected_default_material(project, dialect, selection);
     }
     detail::apply_tower_overrides(project, request, target);
-    detail::apply_colour_overrides(project, request, slot_count, changed_keys);
+    std::vector<std::string> colour_changes;
+    detail::apply_colour_overrides(project, request, slot_count, colour_changes);
+    if (!native_template) changed_keys.insert(changed_keys.end(), colour_changes.begin(), colour_changes.end());
     if (material_mode == "target_native_preset") {
         record_native_colour_overrides(project, request, dialect);
     }

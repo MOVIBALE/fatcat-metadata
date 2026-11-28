@@ -24,7 +24,7 @@ void check_contract_and_layouts() {
     fatcat::detail::MaterialContext context(snapshot);
     require(context.is_material("safe_temperature"), "declared non-prefix field must be material");
     require(!context.is_material("filament_machine_setting"), "explicit target role must override legacy prefix");
-    require(context.is_material("filament_custom_extension"), "unlisted legacy fields remain supported");
+    require(!context.is_material("filament_custom_extension"), "a prefix alone cannot declare a material axis");
     context.record_profile({{"safe_temperature", {"a", "b"}}}, "PLA");
     context.record_profile(json::object(), "TPU");
     require(snapshot == original, "runtime profile knowledge must not mutate target data");
@@ -52,11 +52,31 @@ void check_contract_and_layouts() {
     }
     require(rejected, "unknown uneven groups must fail with the affected field");
 }
+
+void check_source_versions() {
+    using fatcat::detail::MaterialContext;
+    const json target = {
+        {"target_contract", {{"slicer_id", "OrcaSlicer"}, {"application_version", "2.4.2"},
+                             {"saved_project_format_version", "02.06.00.51"}}},
+        {"package_dialect", {{"filament_snapshot", {{"array_rules", json::array()}}}}}
+    };
+    const auto materials = MaterialContext::for_target(target);
+    const auto &dialect = materials.target();
+    const json project = {{"version", "02.06.00.51"}};
+    require(dialect.source(project, {}).version == "2.4.2", "Orca saved format must resolve without hints");
+    require(dialect.source(project, {{"source_slicer", "FlashStudio"}}).version == "1.7.19",
+            "a foreign source uses its own registration for the same saved format");
+    require(dialect.source(project, {{"source_version", "2.2.4"}}).version == "2.2.4",
+            "an explicit legacy producer outranks the saved format");
+    require(dialect.source({{"version", "unindexed"}}, {}).version == "unindexed",
+            "an unrecognized version must not acquire the selected release");
+}
 }  // namespace
 
 int main() {
     try {
         check_contract_and_layouts();
+        check_source_versions();
         std::cout << "PASS material contracts, native/default/uniform/broadcast boundaries\n";
         return 0;
     } catch (const std::exception &error) {

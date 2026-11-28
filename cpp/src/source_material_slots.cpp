@@ -1,5 +1,6 @@
 #include "fatcat/source_material_slots.h"
 #include "fatcat/source_project_settings.h"
+#include "project_layout.h"
 #include "source_identity.h"
 #include "prusa_project.h"
 
@@ -31,8 +32,10 @@ using json = nlohmann::json;
 json parse_json(std::string_view text, const char *label) {
     try {
         return json::parse(text.begin(), text.end());
-    } catch (const json::exception &error) {
-        invalid(std::string(label) + " is invalid JSON: " + error.what());
+    } catch (const json::parse_error &error) {
+        invalid(std::string(label) + " is invalid JSON at byte " + std::to_string(error.byte));
+    } catch (const json::exception &) {
+        invalid(std::string(label) + " is invalid JSON");
     }
 }
 
@@ -154,7 +157,8 @@ const tinyxml2::XMLElement *read_model_settings(
 }
 
 std::vector<std::optional<std::string>> part_names(
-    const tinyxml2::XMLElement *model_settings, std::size_t slot_count) {
+    const tinyxml2::XMLElement *model_settings, std::size_t slot_count,
+    const std::optional<detail::ProjectLayout> &layout) {
     std::vector<std::optional<std::string>> names(slot_count);
     visit_parts(model_settings, [&](const tinyxml2::XMLElement *part) {
         std::optional<std::string> name;
@@ -181,6 +185,10 @@ std::vector<std::optional<std::string>> part_names(
             return;
         }
         if (*index >= names.size()) {
+            if (layout && layout->count) {
+                layout->fail("extruder", detail::SlotDomain::material, *index + 1,
+                             "model part refers to a missing material slot");
+            }
             names.resize(*index + 1);
         }
         if (!names[*index].has_value()) {
@@ -502,13 +510,24 @@ json source_project(std::string_view project_json) {
     return project;
 }
 
+std::optional<detail::ProjectLayout> read_material_layout(const json &project, const json &target,
+                                                          const json &selector) {
+    const auto dialect = detail::TargetDialect::from_target(target).source(project, selector);
+    if (!detail::ProjectLayout::describes(project, selector, dialect)) return std::nullopt;
+    const auto materials = detail::MaterialContext::for_target(target);
+    auto source = project;
+    detail::normalize_native_slot_encodings(source, dialect, materials);
+    return detail::ProjectLayout(source, dialect, materials);
+}
+
 json material_slots(const json &project, std::string_view model_settings_xml,
-                    tinyxml2::XMLDocument &document) {
+                    tinyxml2::XMLDocument &document, const std::optional<detail::ProjectLayout> &layout) {
     const auto colors = optional_array(project, "filament_colour");
     const auto filament_ids = optional_array(project, "filament_ids");
     const auto settings_ids = optional_array(project, "filament_settings_id");
-    const auto names = part_names(read_model_settings(document, model_settings_xml),
-        std::max({colors.size(), filament_ids.size(), settings_ids.size(), std::size_t{1}}));
+    const auto capacity = layout && layout->count ? layout->count :
+        std::max({colors.size(), filament_ids.size(), settings_ids.size(), std::size_t{1}});
+    const auto names = part_names(read_model_settings(document, model_settings_xml), capacity, layout);
     const auto slot_count = names.size();
     json result = json::array();
     for (std::size_t index = 0; index < slot_count; ++index) {
@@ -533,7 +552,8 @@ json material_slots(const json &project, std::string_view model_settings_xml,
     return result;
 }
 
-json project_layout(json project, const json &target) {
+json project_layout(json project, const json &target,
+                    const std::optional<detail::ProjectLayout> &layout = std::nullopt) {
     const auto slicer = required_text_member(
         required_object_member(target, "target_contract", "target"),
         "slicer_id", "target.target_contract");
@@ -649,7 +669,8 @@ json project_layout(json project, const json &target) {
         {"bed_exclusions", bed_exclusions(value("bed_exclude_area"))},
         {"extruder_printable_areas", extruder_areas},
         {"nozzle_diameters", numbers(nozzles)},
-        {"extruder_count", nozzles.is_array() && !nozzles.empty() ? nozzles.size() : 1},
+        {"extruder_count", layout && layout->count ? layout->extruders :
+            (nozzles.is_array() && !nozzles.empty() ? nozzles.size() : 1)},
         {"layer_height", std::max(0.01, number(value("layer_height"), 0.08))},
         {"initial_layer_height", initial_height.has_value() ? json(*initial_height) : json(nullptr)},
         {"min_layer_height", layer_limit(value("min_layer_height"), true)},
@@ -708,24 +729,39 @@ std::string source_material_settings_parts(std::string_view target_json) {
 std::string extract_source_material_slots(std::string_view project_json,
                                          std::string_view model_settings_xml,
                                          std::string_view target_json) {
-    (void)settings_parts(parse_json(target_json, "target data"));
+    return extract_source_material_slots(project_json, model_settings_xml, target_json, "{}");
+}
+
+std::string extract_source_material_slots(std::string_view project_json,
+                                         std::string_view model_settings_xml,
+                                         std::string_view target_json,
+                                         std::string_view selector_json) {
+    const auto target = parse_json(target_json, "target data");
+    (void)settings_parts(target);
     const auto project = source_project(project_json);
-    if (detail::prusa::is_target(parse_json(target_json, "target data"))) {
+    if (detail::prusa::is_target(target)) {
         return detail::prusa::material_slots(detail::prusa::normalized_project(project)).dump();
     }
     tinyxml2::XMLDocument document;
-    return material_slots(project, model_settings_xml, document).dump();
+    const auto layout = read_material_layout(project, target, parse_json(selector_json, "source selector"));
+    return material_slots(project, model_settings_xml, document, layout).dump();
 }
 
 std::string read_project_layout(std::string_view project_json,
                                 std::string_view target_json) {
+    return read_project_layout(project_json, target_json, "{}");
+}
+
+std::string read_project_layout(std::string_view project_json,
+                                std::string_view target_json, std::string_view selector_json) {
     auto project = parse_json(project_json, "project settings");
     const auto target = parse_json(target_json, "target data");
     if (detail::prusa::is_target(target)) {
         const auto native = detail::prusa::normalized_project(project);
         return project_layout(detail::prusa::summary(native), target).dump();
     }
-    return project_layout(std::move(project), target).dump();
+    const auto layout = read_material_layout(project, target, parse_json(selector_json, "source selector"));
+    return project_layout(std::move(project), target, layout).dump();
 }
 
 std::string read_placement_warnings(std::optional<std::string_view> placement_json) {
@@ -739,6 +775,14 @@ std::string read_source_metadata(
     std::optional<std::string_view> source_model_xml,
     std::optional<std::string_view> slice_info_xml,
     std::optional<std::string_view> placement_json) {
+    return read_source_metadata(project_json, model_settings_xml, target_json, source_model_xml,
+                                slice_info_xml, placement_json, "{}");
+}
+
+std::string read_source_metadata(
+    std::string_view project_json, std::string_view model_settings_xml, std::string_view target_json,
+    std::optional<std::string_view> source_model_xml, std::optional<std::string_view> slice_info_xml,
+    std::optional<std::string_view> placement_json, std::string_view selector_json) {
     const auto target = parse_json(target_json, "target data");
     (void)settings_parts(target);
     if (detail::prusa::is_target(target)) {
@@ -761,10 +805,15 @@ std::string read_source_metadata(
     }
     const auto project = source_project(project_json);
     tinyxml2::XMLDocument settings_document, model_document, slice_document;
-    const auto slots = material_slots(project, model_settings_xml, settings_document);
     const auto *source_model = detail::read_source_xml(model_document, source_model_xml);
     const auto *slice_info = detail::read_source_xml(slice_document, slice_info_xml);
     const auto identity = detail::read_source_identity(source_model, slice_info, target);
+    auto selector = parse_json(selector_json, "source selector");
+    for (const auto *key : {"source_slicer", "source_version"}) {
+        if (!selector.contains(key) && identity.at(key).is_string()) selector[key] = identity.at(key);
+    }
+    const auto layout = read_material_layout(project, target, selector);
+    const auto slots = material_slots(project, model_settings_xml, settings_document, layout);
     return json{
         {"project_settings", project},
         {"slots", slots},
@@ -775,7 +824,7 @@ std::string read_source_metadata(
         {"source_root_metadata", source_model == nullptr ? json::object() : metadata_values(source_model)},
         {"model_settings", model_records(settings_document.RootElement())},
         {"slice_headers", slice_headers(slice_info)},
-        {"layout", project_layout(project, target)},
+        {"layout", project_layout(project, target, layout)},
         {"warnings", placement_warnings(placement_json)}
     }.dump();
 }

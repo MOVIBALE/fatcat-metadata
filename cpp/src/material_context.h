@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "fatcat/project_settings.h"
+#include "native_slot_schema.h"
 
 namespace fatcat::detail {
 
@@ -35,10 +36,27 @@ struct MaterialFieldRule {
     std::size_t group_size;
 };
 
+struct SourceDialect {
+    std::string slicer;
+    std::string version;
+};
+
+struct TargetDialect {
+    SourceDialect application;
+    std::string saved_format;
+
+    static TargetDialect from_target(const nlohmann::json &target);
+    SourceDialect source(const nlohmann::json &project, const nlohmann::json &hints) const;
+};
+
 // Per-composition knowledge. Never serialized into a target or exported project.
 class MaterialContext {
 public:
+    // The two snapshot-only compatibility APIs have no selected target.
     explicit MaterialContext(const nlohmann::json &snapshot);
+    static MaterialContext for_target(const nlohmann::json &target);
+    const TargetDialect &target() const { return target_; }
+    NativeSlotDomain source_domain(const SourceDialect &source, std::string_view key) const;
     bool is_material(std::string_view key) const;
     bool copies_material(std::string_view key) const;
     void complete_defaults(nlohmann::json &project) const;
@@ -52,6 +70,7 @@ private:
     std::map<std::string, MaterialFieldRule, std::less<>> rules_;
     std::map<std::string, std::map<std::string, std::size_t>> native_widths_;
     nlohmann::json defaults_;
+    TargetDialect target_;
 };
 
 // Private overloads carry runtime knowledge while installed API signatures stay stable.
