@@ -9,7 +9,7 @@ namespace fatcat::detail {
 namespace {
 
 using View = std::string_view;
-struct Release { View slicer, version; };
+struct Release { View slicer, version, saved_format; };
 struct FieldMasks { std::uint16_t material, variant, device, fixed; };
 struct Field { View name; std::uint8_t masks; };
 using Widths = std::array<std::uint8_t, 8>;
@@ -41,10 +41,18 @@ bool same_version(View a, View b) {
 }
 
 std::optional<std::size_t> release_index(View slicer, View version) {
+    std::optional<std::size_t> by_format;
+    bool ambiguous = false;
     for (std::size_t i = 0; i < std::size(releases); ++i) {
-        if (slicer == releases[i].slicer && same_version(version, releases[i].version)) return i;
+        const auto &r = releases[i];
+        if (slicer != r.slicer) continue;
+        if (same_version(version, r.version)) return i;
+        if (!r.saved_format.empty() && same_version(version, r.saved_format)) {
+            ambiguous = by_format.has_value();
+            by_format = i;
+        }
     }
-    return std::nullopt;
+    return ambiguous ? std::nullopt : by_format;
 }
 
 template<class T, std::size_t N>

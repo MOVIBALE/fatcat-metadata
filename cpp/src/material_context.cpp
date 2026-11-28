@@ -18,19 +18,8 @@ MaterialContext::MaterialContext(const nlohmann::json &snapshot) {
 
 MaterialContext MaterialContext::for_target(const nlohmann::json &target) {
     MaterialContext result(target.at("package_dialect").at("filament_snapshot"));
-    const auto &contract = target.at("target_contract");
-    result.slicer_ = contract.value("slicer_id", std::string());
-    result.version_ = contract.value("application_version", std::string());
-    result.saved_format_ = contract.value("saved_project_format_version", std::string());
+    result.target_ = TargetDialect::from_target(target);
     return result;
-}
-
-NativeSlotDomain MaterialContext::slot_domain(std::string_view key, std::string_view source_slicer,
-                                            std::string_view source_version) const {
-    // Orca and Flash write their saved-project format number instead of the app release.
-    if (slicer_ == source_slicer && !saved_format_.empty() && saved_format_ == source_version)
-        return native_slot_domain(source_slicer, version_, key);
-    return native_slot_domain(source_slicer, source_version, key);
 }
 
 bool MaterialContext::is_material(std::string_view key) const {
@@ -39,7 +28,7 @@ bool MaterialContext::is_material(std::string_view key) const {
         return rule->second.material_source_override || rule->second.selection == "slot_index" ||
                key == "filament_colour" || key == "filament_multi_colour";
     }
-    const auto role = native_slot_domain(slicer_, version_, key);
+    const auto role = native_slot_domain(target_.application.slicer, target_.application.version, key);
     return role == NativeSlotDomain::material || role == NativeSlotDomain::variant ||
            role == NativeSlotDomain::device;
 }
@@ -92,7 +81,7 @@ MaterialLayout MaterialContext::layout(const nlohmann::json &project, const std:
     std::size_t count, bool broadcast, std::size_t declared_width, bool variable) const {
     const auto value = project.find(key);
     const auto fail = [&]() -> MaterialLayout {
-        throw_slot_layout_error({slicer_, version_}, count, count, key, SlotDomain::material,
+        throw_slot_layout_error(target_.application, count, count, key, SlotDomain::material,
             value != project.end() && value->is_array() ? value->size() : 0,
             "source values do not match the native preset or declared slot groups", rules_.count(key) != 0);
     };
@@ -127,7 +116,7 @@ MaterialLayout MaterialContext::layout(const nlohmann::json &project, const std:
             // Only a declared variant field shares that axis.
             const auto owners = project.find("filament_self_index");
             if (variable && owners != project.end() && owners->is_array() && owners->size() == value->size() &&
-                native_slot_domain(slicer_, version_, key) == NativeSlotDomain::variant) {
+                native_slot_domain(target_.application.slicer, target_.application.version, key) == NativeSlotDomain::variant) {
                 MaterialLayout owner_layout;
                 std::size_t cursor = 0;
                 for (std::size_t i = 0; i < count; ++i) {

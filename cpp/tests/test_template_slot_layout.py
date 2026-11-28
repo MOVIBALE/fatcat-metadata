@@ -1,4 +1,4 @@
-"""Public composition of synthetic Bambu projects with independent slot axes."""
+"""Public reading and composition of synthetic native projects with independent slot axes."""
 
 import copy
 import json
@@ -519,6 +519,85 @@ class TemplateSlotLayoutTests(unittest.TestCase):
                         self.assertIsInstance(raised.exception, fatcat.ProjectValidationError)
                         self.assertEqual(raised.exception.detail["field"], OWNERS)
                         self.assertNotIn("private-fixture-marker", str(raised.exception.detail))
+
+
+class OrcaSavedFormatTests(unittest.TestCase):
+    target = {"slicer_id": "OrcaSlicer", "application_version": "2.4.2"}
+    xml = '<model><metadata name="Application">OrcaSlicer-2.4.2</metadata></model>'
+    speeds = "filament_adaptive_volumetric_speed"
+
+    def setUp(self):
+        self.project = {
+            "version": "02.06.00.51", "from": "project",
+            "printer_model": "Bambu Lab P1S", "printer_settings_id": "Bambu Lab P1S 0.4 nozzle",
+            "print_settings_id": "Synthetic process", "curr_bed_type": "Textured PEI Plate",
+            "nozzle_diameter": ["0.4"], "filament_settings_id": ["Material A", "Material B"],
+            "filament_colour": ["#123456", "#789ABC"], "filament_type": ["PLA", "PLA"],
+            OWNERS: ["1", "1", "2", "2"], VARIANT_NAMES: VARIANTS[:2] * 2,
+            self.speeds: ["0", "1", "1", "0"], MATRIX: ["0", "120", "150", "0"],
+        }
+
+    def test_archive_and_settings_only_readers_agree(self):
+        raw = json.dumps(self.project)
+        selector = json.dumps(self.target)
+        slots = json.loads(fatcat.read_project_material_slots(raw, "<config/>", selector))
+        self.assertEqual([s["material_id"] for s in slots], self.project["filament_settings_id"])
+        layout = json.loads(fatcat.read_project_layout(raw, selector))
+        for xml in (None, self.xml):
+            with self.subTest(xml=bool(xml)):
+                metadata = json.loads(fatcat.read_source_metadata(raw, "<config/>", selector, xml))
+                self.assertEqual(metadata["slots"], slots)
+                self.assertEqual(metadata["layout"], layout)
+                self.assertEqual(metadata["project_settings"], self.project)
+                self.assertEqual(metadata["source_version"], "2.4.2" if xml else None)
+
+    def test_ownerless_format_validates_each_extruder_plane(self):
+        project = dict(self.project, nozzle_diameter=["0.4", "0.4"])
+        for field in ("from", OWNERS, VARIANT_NAMES, self.speeds):
+            del project[field]
+        selector = json.dumps(self.target)
+        raw = json.dumps(project)  # Two nozzles require two planes in a 2.4.2 project.
+        for api, args in ((fatcat.read_project_layout, (raw, selector)),
+                          (fatcat.read_project_material_slots, (raw, "<config/>", selector)),
+                          (fatcat.read_source_metadata, (raw, "<config/>", selector)),
+                          (fatcat.read_source_metadata, (raw, "<config/>", selector, self.xml))):
+            with self.subTest(api=api.__name__, xml=len(args) == 4):
+                with self.assertRaises(fatcat.ProjectValidationError) as raised:
+                    api(*args)
+                detail = raised.exception.detail
+                self.assertEqual((detail["field"], detail["domain"], detail["source_version"]),
+                                 (MATRIX, "flush_matrix", "2.4.2"))
+        project[MATRIX] += ["0", "210", "240", "0"]
+        self.assertEqual(json.loads(fatcat.read_project_layout(json.dumps(project), selector))["extruder_count"], 2)
+        # The retained 2.2.4 tool changer uses one shared plane.
+        legacy = json.dumps({**self.target, "source_version": "2.2.4"})
+        self.assertEqual(json.loads(fatcat.read_project_layout(raw, legacy))["extruder_count"], 2)
+
+    def test_reorder_and_merge_use_each_sources_version(self):
+        project = self.project
+        expected = project[self.speeds][2:] + project[self.speeds][:2]
+        for hardware in ("preserve_source", "target_binding"):
+            with self.subTest(hardware=hardware):
+                request = {**selection(project, [1, 0], hardware=hardware), **self.target}
+                reordered = fatcat.compose_project_settings(project, request)["project_settings"]
+                self.assertEqual(reordered[self.speeds], expected)
+                other = {**project, self.speeds: ["1", "1", "0", "0"]}
+                sources = []
+                for out, (src, slot) in enumerate(((project, 1), (other, 0))):
+                    entry = {"source_id": f"source-{out}", "slots": [{
+                        "source_slot_id": out, "source_slot_index": slot,
+                        "slot_name": src["filament_settings_id"][slot],
+                        "material_id": src["filament_settings_id"][slot],
+                        "preview_color": src["filament_colour"][slot],
+                    }]}
+                    if out:
+                        entry["project_settings"] = src
+                    sources.append(entry)
+                request = {**request_for(project, hardware), **self.target, "merge_sources": sources,
+                           "merge_default_project": {key: project[key] for key in
+                                                     ("printer_model", "nozzle_diameter", MATRIX)}}
+                merged = fatcat.compose_project_settings(project, request)["project_settings"]
+                self.assertEqual(merged[self.speeds], project[self.speeds][2:] + other[self.speeds][:2])
 
 
 if __name__ == "__main__":

@@ -1083,8 +1083,8 @@ std::string detail::compose_project_with_context(json project, json request,
     if (detail::prusa::is_target(target)) return detail::prusa::compose(project, request, target).dump();
     validate_request_keys(request, target);
     detail::resolve_process_overrides(request, target);
-    const auto target_slicer = required_string(request, "slicer_id", "request");
-    if (!detail::ProjectLayout::describes(project, request, target_slicer)) materials.complete_defaults(project);
+    const auto producer = materials.target().source(project, request);
+    if (!detail::ProjectLayout::describes(project, request, producer)) materials.complete_defaults(project);
     if (request.value("hardware_mode", "target_binding") == "auto" &&
         project.contains("printer_settings_id")) {
         project["print_compatible_printers"] = json::array({project.at("printer_settings_id")});
@@ -1170,8 +1170,7 @@ std::string detail::compose_project_with_context(json project, json request,
     } else {
         validate_source_hardware(project, machine);
         prepare_registry_only_native_project(project, machine, material_mode, request);
-        if (material_mode == "preserve_template" && detail::ProjectLayout::describes(project, request, slicer_id)) {
-            const auto producer = detail::SourceDialect::read(project, request, slicer_id);
+        if (material_mode == "preserve_template" && detail::ProjectLayout::describes(project, request, producer)) {
             detail::normalize_native_slot_encodings(project, producer, materials);
             const auto colours = request.find("filament_colour");
             auto count = colours != request.end() && colours->is_array() ? colours->size() : 0;

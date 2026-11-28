@@ -512,11 +512,9 @@ json source_project(std::string_view project_json) {
 
 std::optional<detail::ProjectLayout> read_material_layout(const json &project, const json &target,
                                                           const json &selector) {
-    const auto slicer = target.value("target_contract", json::object()).value("slicer_id", std::string());
-    if (!detail::ProjectLayout::describes(project, selector, slicer)) return std::nullopt;
-    const auto &snapshot = target.at("package_dialect").at("filament_snapshot");
-    const auto dialect = detail::SourceDialect::read(project, selector, slicer);
-    const detail::MaterialContext materials(snapshot);
+    const auto dialect = detail::TargetDialect::from_target(target).source(project, selector);
+    if (!detail::ProjectLayout::describes(project, selector, dialect)) return std::nullopt;
+    const auto materials = detail::MaterialContext::for_target(target);
     auto source = project;
     detail::normalize_native_slot_encodings(source, dialect, materials);
     return detail::ProjectLayout(source, dialect, materials);

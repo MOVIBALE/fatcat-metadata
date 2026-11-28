@@ -135,23 +135,34 @@ MaterialLayout device_ranges(const json &project, const SourceDialect &source,
 
 }  // namespace
 
-SourceDialect SourceDialect::read(const json &project, const json &request, std::string_view target) {
+TargetDialect TargetDialect::from_target(const json &target) {
+    const auto contract = target.find("target_contract");
+    if (contract == target.end()) return {};
+    return {{text_member(*contract, "slicer_id"), text_member(*contract, "application_version")},
+            text_member(*contract, "saved_project_format_version")};
+}
+
+SourceDialect TargetDialect::source(const json &project, const json &request) const {
     SourceDialect result{text_member(request, "source_slicer"), text_member(request, "source_version")};
     if (result.slicer.empty()) result.slicer = text_member(project, "source_slicer");
     if (result.slicer.empty()) result.slicer = text_member(project, "slicer_id");
-    if (result.slicer.empty()) result.slicer = std::string(target);
+    if (result.slicer.empty()) result.slicer = application.slicer;
     if (result.version.empty()) result.version = text_member(project, "source_version");
     if (result.version.empty()) result.version = text_member(project, "version");
+    // A project format identifies a schema only within its producing slicer.
+    if (result.slicer == application.slicer && !saved_format.empty() && result.version == saved_format)
+        result.version = application.version;
+    else if (const auto release = known_native_release(result.slicer, result.version); !release.empty())
+        result.version = std::string(release);
     return result;
 }
 
-bool ProjectLayout::describes(const json &project, const json &request, std::string_view target) {
-    const auto dialect = SourceDialect::read(project, request, target);
+bool ProjectLayout::describes(const json &project, const json &request, const SourceDialect &dialect) {
     if (dialect.slicer != "BambuStudio" && dialect.slicer != "OrcaSlicer") return false;
     // Older Orca projects (including the retained U1 format) use one flush plane
     // for the entire tool changer and predate the independent material-variant axis.
-    if (dialect.slicer == "OrcaSlicer" && dialect.version != "2.4.2" &&
-        !project.contains("filament_self_index")) return false;
+    if (dialect.slicer == "OrcaSlicer" && !project.contains("filament_self_index"))
+        return dialect.version == "2.4.2";
     const auto names = project.find("filament_extruder_variant");
     // Standalone settings fragments can omit archive headers. Native variants have
     // names; older target-binding fragments store anonymous ordinal placeholders.
@@ -331,7 +342,7 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
             if (n != 2 * count) fail(key, domain, n, "expected a load/unload pair per slot");
             layout = ranges_from(Widths(count, 2));
         } else {
-            const auto role = materials.slot_domain(key, source.slicer, source.version);
+            const auto role = native_slot_domain(source.slicer, source.version, key);
             if (role == NativeSlotDomain::fixed) continue;
             if (role == NativeSlotDomain::device) {
                 domain = SlotDomain::device;

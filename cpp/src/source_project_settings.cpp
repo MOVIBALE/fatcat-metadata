@@ -135,7 +135,7 @@ void resize_arrays(json &project, const json &source, std::size_t count, const M
             if (old_count == 0 || count > old_count) continue;
             const auto pairs = old_count * old_count;
             if (values.size() % pairs != 0)
-                throw_slot_layout_error(SourceDialect::read(source, json::object(), ""), old_count, count,
+                throw_slot_layout_error(fields.target().source(source, json::object()), old_count, count,
                     key, SlotDomain::matrix, values.size(), "expected complete square material planes");
             values = project_filament_matrix(values, old_count, count);
         } else if (fields.is_material(key) || key == "flush_volumes_vector") {
@@ -518,12 +518,12 @@ void preserve_selected_slots(json &project, const json &source, const json &requ
         if (i < count && selected != request.end()) {
             const auto &value = selected->at(i);
             if (!value.is_null() && !value.is_number_unsigned())
-                throw_slot_layout_error(SourceDialect::read(source, request, ""), old_count, output_count,
+                throw_slot_layout_error(fields.target().source(source, request), old_count, output_count,
                     "filament_source_slots", SlotDomain::material, selected->size(), "invalid source slot");
             index = value.is_null() ? default_slot(source) : value.get<std::size_t>();
         }
         if (index >= old_count)
-            throw_slot_layout_error(SourceDialect::read(source, request, ""), old_count, output_count,
+            throw_slot_layout_error(fields.target().source(source, request), old_count, output_count,
                 "filament_source_slots", SlotDomain::material, count, "source slot is out of range");
         slots.push_back(index);
     }
@@ -536,7 +536,7 @@ void preserve_selected_slots(json &project, const json &source, const json &requ
             const auto trailing = differences ? difference_trailing : 1;
             if (values.size() != leading + old_count + trailing) {
                 if (strict_difference_shape)
-                    throw_slot_layout_error(SourceDialect::read(source, request, ""), old_count, output_count,
+                    throw_slot_layout_error(fields.target().source(source, request), old_count, output_count,
                         key, SlotDomain::scoped, values.size(), "count does not match its declared filament-slot protocol");
                 continue;
             }
@@ -709,8 +709,8 @@ json compose_source_project(const json &base, const json &request, const json &t
     const auto difference_key = filament_snapshot.at("difference_list_key").get<std::string>();
     const auto difference_offset = filament_snapshot.at("filament_slot_offset").get<std::size_t>();
     const auto difference_trailing = filament_snapshot.at("trailing_entry_count").get<std::size_t>();
-    const auto producer = SourceDialect::read(project, request, slicer);
-    const bool native_layout = ProjectLayout::describes(project, request, slicer);
+    const auto producer = fields.target().source(project, request);
+    const bool native_layout = ProjectLayout::describes(project, request, producer);
     if (native_layout) normalize_native_slot_encodings(project, producer, fields);
     else {
         fields.complete_defaults(project);
@@ -1017,7 +1017,7 @@ json source_merge_dialect(const json &dialect, const json &project, const Materi
             // this field are known independently from any material group widths.
             const auto plane_size = count * count;
             if (values.size() % plane_size)
-                throw_slot_layout_error(SourceDialect::read(project, json::object(), ""), count, count,
+                throw_slot_layout_error(fields.target().source(project, json::object()), count, count,
                     key, SlotDomain::matrix, values.size(), "expected complete square material planes");
             width = values.size() / plane_size;
         } else {

@@ -6,14 +6,6 @@
 
 namespace fatcat::detail {
 
-struct SourceDialect {
-    std::string slicer;
-    std::string version;
-
-    static SourceDialect read(const nlohmann::json &project, const nlohmann::json &request,
-                              std::string_view target_slicer);
-};
-
 enum class SlotDomain { material, variant, owner, device, directory, scoped, pairs, matrix };
 
 [[noreturn]] void throw_slot_layout_error(const SourceDialect &source, std::size_t source_slots,
@@ -44,7 +36,7 @@ public:
     std::vector<std::string> directory;
 
     static bool describes(const nlohmann::json &project, const nlohmann::json &request,
-                          std::string_view target_slicer);
+                          const SourceDialect &source);
     bool native_variants() const { return native_variants_; }
     const MaterialLayout &ranges(const std::string &key) const;
     MaterialRange range(const std::string &key, std::size_t slot) const;

@@ -1531,8 +1531,8 @@ std::string compose_project_settings_from_data(std::string_view project_json,
             const auto &first_source = request.at("merge_sources").front();
             for (const char *key : {"source_slicer", "source_version"})
                 if (first_source.contains(key)) hints[key] = first_source.at(key);
-            const bool native_source = detail::ProjectLayout::describes(first, hints, slicer);
-            const auto producer = detail::SourceDialect::read(first, hints, slicer);
+            const auto producer = field_context.target().source(first, hints);
+            const bool native_source = detail::ProjectLayout::describes(first, hints, producer);
             auto normalized = native_source ? first : detail::prepare_source_merge_project(first, snapshot, field_context);
             if (native_source) detail::normalize_native_slot_encodings(normalized, producer, field_context);
             // Retain the source process and hardware, including unknown fields.

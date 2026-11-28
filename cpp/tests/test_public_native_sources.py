@@ -122,7 +122,7 @@ class PublicNativeSourceTests(unittest.TestCase):
         self.assertEqual(project["filament_settings_id"], names)
         self.assertEqual(project["filament_colour"], ["#112233", "#445566", "#778899"])
 
-    def test_seven_targets_compose_from_exact_packaged_sources(self):
+    def test_seven_targets_round_trip_exact_packaged_sources(self):
         self.assertEqual(self.source_index["schema_version"], 1)
         for slicer, version, machine_uid, expected_plate_uid in TARGETS:
             with self.subTest(slicer=slicer):
@@ -221,6 +221,15 @@ class PublicNativeSourceTests(unittest.TestCase):
                     composed["filament_colour"],
                     [material["colour"] for material in request["source_materials"]],
                 )
+                selector = {"slicer_id": slicer, "application_version": version}
+                for hints in ({}, {"source_slicer": slicer, "source_version": version}):
+                    with self.subTest(hints=bool(hints)):
+                        selected = json.dumps({**selector, **hints})
+                        raw = result["project_settings_json"]
+                        layout = json.loads(fatcat.read_project_layout(raw, selected))
+                        slots = json.loads(fatcat.read_project_material_slots(raw, "<config/>", selected))
+                        self.assertEqual(layout["extruder_count"], len(composed["nozzle_diameter"]))
+                        self.assertEqual([s["preview_color"] for s in slots], composed["filament_colour"])
 
     def test_orca_u1_uses_recorded_process_and_materials_with_native_hardware(self):
         slicer, version, machine_uid, _ = next(

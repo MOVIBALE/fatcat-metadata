@@ -6,16 +6,16 @@
 // Other field domains come from the packaged exact-version target contracts.
 
 constexpr Release releases[] = {
-    {"BambuStudio", "02.08.02.61"},
-    {"BambuStudio", "02.09.01.70"},
-    {"BambuStudio", "02.09.02.62"},
-    {"OrcaSlicer", "2.4.2"},
-    {"AnycubicSlicerNext", "2.0.0.6"},
-    {"ElegooSlicer", "1.5.3.5"},
-    {"FlashStudio", "1.7.19"},
-    {"PrusaSlicer", "3.0.0-alpha13"},
-    {"QIDIStudio", "02.07.02.73"},
-    {"SnapmakerOrca", "2.4.1"},
+    {"BambuStudio", "02.08.02.61", ""},
+    {"BambuStudio", "02.09.01.70", ""},
+    {"BambuStudio", "02.09.02.62", ""},
+    {"OrcaSlicer", "2.4.2", "02.06.00.51"},
+    {"AnycubicSlicerNext", "2.0.0.6", ""},
+    {"ElegooSlicer", "1.5.3.5", ""},
+    {"FlashStudio", "1.7.19", "02.06.00.51"},
+    {"PrusaSlicer", "3.0.0-alpha13", ""},
+    {"QIDIStudio", "02.07.02.73", ""},
+    {"SnapmakerOrca", "2.4.1", ""},
 };
 
 constexpr FieldMasks field_masks[] = {

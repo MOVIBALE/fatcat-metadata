@@ -879,7 +879,6 @@ MergedProjectSettings merge_project_settings(
             if (const auto id = merge_slot_id(slot, "source_slot_id")) output_ids.insert(*id);
         }
     }
-    const auto slicer = request.value("slicer_id", std::string());
     json merge_dialect = dialect;
     auto &rules = merge_dialect["filament_snapshot"]["array_rules"];
     rules = json::array();
@@ -901,8 +900,8 @@ MergedProjectSettings merge_project_settings(
             else if (i == 0 && request.contains(key)) hints[key] = request.at(key);
         }
         auto &source = prepared[i];
-        source.producer = SourceDialect::read(input, hints, slicer);
-        if (ProjectLayout::describes(input, hints, slicer)) {
+        source.producer = materials.target().source(input, hints);
+        if (ProjectLayout::describes(input, hints, source.producer)) {
             normalize_native_slot_encodings(input, source.producer, materials);
             const auto &layout = source.layout.emplace(input, source.producer, materials, output_ids.size());
             for (const auto &[key, field] : layout.fields) {
