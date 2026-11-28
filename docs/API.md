@@ -219,10 +219,12 @@ boundaries as the composer.
 A slot selection moves the material, its nozzle variants, its device settings
 and the corresponding rows and columns of every flush matrix together.
 Bambu 2.9.2 device width directories are rewritten for the output order.
+If a material overrides a device field, its parent's width no longer identifies
+that segment. With one unknown segment the SDK can use the remaining length.
 For older templates with unresolvable material boundaries, an unchanged layout
 retains the original field. A selection that needs those boundaries raises
 `ProjectValidationError` with `detail["kind"] == "template_layout_error"`.
-Its `field`, `domain`, slot counts, source version and `reason` can be used to
+The diagnostic's `field`, `domain`, slot counts, source version and `reason` can be used to
 explain the failure without exposing preset values.
 
 Set `project_preset_name` to a non-empty string to give the exported process

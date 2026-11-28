@@ -61,6 +61,27 @@ class NativeMergeProjectionTests(unittest.TestCase):
         detail = raised.exception.detail
         self.assertEqual((detail["field"], detail["source_slots"], detail["target_slots"]), (TEMPERATURE, 4, 1))
 
+    def test_legacy_device_edits_can_cancel_out_in_the_flattened_length(self):
+        project = synthetic_project("P2S", [1] * 4, {TEMPERATURE: [4, 2, 6, 4]}, directory=False)
+        project["inherits_group"][1:-1] = ["Bambu PLA Basic @BBL P2S"] * 4
+        project[DIFFERENCES][1:-1] = ["", TEMPERATURE, TEMPERATURE, ""]
+        values = project[TEMPERATURE]
+        def compose(order):
+            return fatcat.compose_project_settings(project, selection(project, order))["project_settings"]
+        def merge_order(order):
+            return merge([(project, list(enumerate(order)))])
+        for project_slots in (compose, merge_order):
+            with self.subTest(api=project_slots.__name__):
+                self.assertEqual(project_slots([0, 1, 2, 3])[TEMPERATURE], values)
+                self.assertEqual(project_slots([3, 0])[TEMPERATURE], values[-4:] + values[:4])
+                with self.assertRaises(fatcat.ProjectValidationError) as raised:
+                    project_slots([1])
+                self.assertEqual(raised.exception.detail["field"], TEMPERATURE)
+        # When only one slot is edited, its remaining width is unambiguous.
+        project[DIFFERENCES][3] = ""
+        project[TEMPERATURE] = values[:6] + values[8:]
+        self.assertEqual(compose([1])[TEMPERATURE], values[4:6])
+
     def test_mixed_components_use_output_positions(self):
         project = synthetic_project("H2C", [1] * 3, {}, directory=False)
         project["filament_is_mixed"] = ["0", "1", "0"]

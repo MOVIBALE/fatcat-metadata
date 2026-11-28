@@ -78,6 +78,14 @@ MaterialLayout device_ranges(const json &project, const SourceDialect &source,
     Widths widths(count);
     std::size_t remaining = total, missing = 0;
     for (std::size_t i = 0; i < count; ++i) {
+        const bool has_difference_row = differences != project.end() && differences->is_array() &&
+            differences->size() == count + 2 && differences->at(i + 1).is_string();
+        if (has_difference_row && difference_tokens(differences->at(i + 1).get_ref<const std::string &>()).count(key)) {
+            // An edited device vector may change its parent's width. Opposite
+            // changes on two slots can leave the flattened total unchanged.
+            ++missing;
+            continue;
+        }
         const auto width_at = [&](json::const_iterator entry, std::size_t index) {
             if (entry == project.end() || !entry->is_array() || index >= entry->size() ||
                 !entry->at(index).is_string()) return std::optional<std::size_t>();
@@ -90,11 +98,8 @@ MaterialLayout device_ranges(const json &project, const SourceDialect &source,
         // no declared parent, and only when its compatible system presets agree.
         const bool no_parent = parents == project.end() || (parents->is_array() &&
             parents->size() == count + 2 && parents->at(i + 1) == "");
-        if (!width && no_parent && filament_ids != project.end() && filament_ids->is_array() &&
-            filament_ids->size() == count && filament_ids->at(i).is_string() &&
-            differences != project.end() && differences->is_array() && differences->size() == count + 2 &&
-            differences->at(i + 1).is_string() &&
-            !difference_tokens(differences->at(i + 1).get_ref<const std::string &>()).count(key)) {
+        if (!width && no_parent && has_difference_row && filament_ids != project.end() &&
+            filament_ids->is_array() && filament_ids->size() == count && filament_ids->at(i).is_string()) {
             width = native_device_id_width(source.slicer, source.version,
                 filament_ids->at(i).get_ref<const std::string &>(), key, text_member(project, "printer_settings_id"));
         }
