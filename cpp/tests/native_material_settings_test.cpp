@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "fatcat/project_settings.h"
+#include "../src/native_slot_schema.h"
 
 namespace {
 using json = nlohmann::json;
@@ -413,11 +414,34 @@ void registry_only_x1_defaults_apply_to_machine_shaped_source() {
         }
     }
 }
+void packaged_material_rules_agree_with_native_variant_axes() {
+    const std::string dir = "compatibility/current-src/translations/";
+    const auto targets = read_json(dir + "supported-targets.json");
+    for (const auto &entry : targets.at("targets")) {
+        const auto target = read_json(dir + "targets/" + entry.at("filename").get<std::string>());
+        const auto &dialect = target.at("package_dialect");
+        if (!dialect.contains("filament_snapshot")) continue;
+        const auto slicer = entry.at("slicer_id").get<std::string>();
+        const auto version = entry.at("application_version").get<std::string>();
+        for (const auto &rule : dialect.at("filament_snapshot").at("array_rules")) {
+            if (rule.value("merged_only", false) || rule.at("selection") == "slot_index") continue;
+            for (const auto &name : rule.at("keys")) {
+                const auto key = name.get<std::string>();
+                if (fatcat::detail::native_slot_domain(slicer, version, key) == fatcat::detail::NativeSlotDomain::variant)
+                    expect(rule.at("material_source_override").get<bool>(), slicer + " loses the material source for " + key);
+                if (key == "flush_volumes_vector")
+                    expect(rule.at("group_size") == 2 && rule.at("selection") == "group" &&
+                           !rule.at("material_source_override").get<bool>(), slicer + " loses its load/unload pairs");
+            }
+        }
+    }
+}
 }  // namespace
 
 int main() {
     int failed = 0;
     for (const auto &test : std::vector<std::pair<std::string, std::function<void()>>>{
+             {"packaged native filament axes", packaged_material_rules_agree_with_native_variant_axes},
              {"requested native materials", requested_materials_replace_mixed_sources},
              {"scalar and final slots", scalar_and_array_modes_preserve_all_logical_slots},
              {"selector errors", selector_conflicts_and_lengths_are_explicit},

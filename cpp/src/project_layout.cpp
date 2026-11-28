@@ -135,6 +135,11 @@ MaterialLayout device_ranges(const json &project, const SourceDialect &source,
 
 }  // namespace
 
+bool allows_uniform_short_variant(std::string_view key, const json &value) {
+    return value == "nil" ||
+           (key != "filament_retract_length_toolchange" && key != "filament_retract_restart_extra_toolchange");
+}
+
 TargetDialect TargetDialect::from_target(const json &target) {
     const auto contract = target.find("target_contract");
     if (contract == target.end()) return {};
@@ -353,15 +358,11 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
             } else if (role == NativeSlotDomain::variant && !widths.empty()) {
                 domain = SlotDomain::variant;
                 if (value.is_primitive() && !value.is_null()) continue; // Scalar preset options are shared.
-                const bool short_nil = (key == "filament_retract_length_toolchange" ||
-                    key == "filament_retract_restart_extra_toolchange") && n == count &&
-                    std::all_of(value.begin(), value.end(), [](const auto &v) { return v == "nil"; });
-                const bool uniform_short = n == count &&
+                const bool uniform_short = n == count && n > 0 && allows_uniform_short_variant(key, value.front()) &&
                     std::adjacent_find(value.begin(), value.end(), std::not_equal_to<>()) == value.end();
                 // Bambu's loader extends short vectors with their first element.
                 // When every value agrees, the effective value of every row is known.
-                if (short_nil || (uniform_short && key != "filament_retract_length_toolchange" &&
-                                  key != "filament_retract_restart_extra_toolchange")) layout = ranges_from(Widths(count, 1));
+                if (uniform_short) layout = ranges_from(Widths(count, 1));
                 else if (n == std::accumulate(widths.begin(), widths.end(), std::size_t{0})) layout = ranges_from(widths);
                 else fail(key, domain, n, "material variant values do not match the owner table");
             } else {

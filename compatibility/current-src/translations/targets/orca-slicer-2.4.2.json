@@ -2831,7 +2831,10 @@
             "filament_wipe",
             "filament_wipe_distance",
             "filament_z_hop",
-            "filament_z_hop_types"
+            "filament_z_hop_types",
+            "long_retractions_when_ec",
+            "retraction_distances_when_ec",
+            "volumetric_speed_coefficients"
           ]
         },
         {
@@ -2839,10 +2842,7 @@
           "group_size": 2,
           "material_source_override": false,
           "keys": [
-            "flush_volumes_vector",
-            "long_retractions_when_ec",
-            "retraction_distances_when_ec",
-            "volumetric_speed_coefficients"
+            "flush_volumes_vector"
           ]
         },
         {
