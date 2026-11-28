@@ -1,0 +1,61 @@
+"""Native merge projects selected source ranges and native slot references."""
+
+import unittest
+
+import fatcat_metadata as fatcat
+from test_template_slot_layout import DIFFERENCES, MATRIX, TEMPERATURE, request_for, synthetic_project
+
+
+def merge(projects, *, fallback=None):
+    base = projects[0][0]
+    request = request_for(base, "preserve_source")
+    request["merge_sources"] = []
+    for index, (project, slots) in enumerate(projects):
+        source = {"source_id": str(index), "slots": [
+            {"source_slot_id": output, "source_slot_index": slot, "slot_name": str(output),
+             "material_id": project["filament_settings_id"][slot], "preview_color": project["filament_colour"][slot]}
+            for output, slot in slots]}
+        if index:
+            source["project_settings"] = project
+        request["merge_sources"].append(source)
+    if fallback is not None:
+        request["merge_default_project"] = fallback
+    return fatcat.compose_project_settings(base, request)["project_settings"]
+
+
+class NativeMergeProjectionTests(unittest.TestCase):
+    def test_legacy_device_ranges_accept_proven_edges_and_identity(self):
+        project = synthetic_project("P2S", [1] * 4, {TEMPERATURE: [4, 2, 3, 4]}, directory=False)
+        project["inherits_group"][1:-1] = ["Bambu PLA Basic @BBL P2S", "", "", "Bambu PLA Basic @BBL P2S"]
+        project[DIFFERENCES][1:-1] = [""] * 4
+        source = project[TEMPERATURE]
+        self.assertEqual(merge([(project, [(0, 3), (1, 0)])])[TEMPERATURE], source[-4:] + source[:4])
+        self.assertEqual(merge([(project, [(i, i) for i in range(4)])])[TEMPERATURE], source)
+        with self.assertRaises(fatcat.ProjectValidationError) as raised:
+            merge([(project, [(0, 1)])])
+        detail = raised.exception.detail
+        self.assertEqual((detail["field"], detail["source_slots"], detail["target_slots"]), (TEMPERATURE, 4, 1))
+
+    def test_mixed_components_use_output_positions(self):
+        project = synthetic_project("H2C", [1] * 3, {}, directory=False)
+        project["filament_is_mixed"] = ["0", "1", "0"]
+        project["filament_mixed_components"] = ["", "1,3", ""]
+        result = merge([(project, [(4, 2), (7, 1), (9, 0)])])
+        self.assertEqual(result["filament_mixed_components"], ["", "3,1", ""])
+        with self.assertRaises(fatcat.ProjectValidationError) as raised:
+            merge([(project, [(4, 2), (7, 1)])])
+        self.assertEqual(raised.exception.detail["field"], "filament_mixed_components")
+
+    def test_fallback_matrix_reports_its_supplied_length_and_physical_planes(self):
+        first = synthetic_project("H2C", [1], {}, directory=False)
+        second = synthetic_project("H2C", [1], {}, directory=False, first_slot=1)
+        sources = [(first, [(6, 0)]), (second, [(12, 0)])]
+        for cells in (4, 7):
+            with self.subTest(cells=cells):
+                fallback = {"printer_model": first["printer_model"], "nozzle_diameter": first["nozzle_diameter"],
+                            MATRIX: ["0"] * cells}
+                with self.assertRaises(fatcat.ProjectValidationError) as raised:
+                    merge(sources, fallback=fallback)
+                detail = raised.exception.detail
+                self.assertEqual((detail["field"], detail["actual_length"], detail["target_slots"]),
+                                 (MATRIX, cells, 2))

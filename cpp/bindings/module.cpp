@@ -42,6 +42,18 @@ std::string read_requested_target(const std::string &request_json) {
                                        packaged_data_root(""));
 }
 
+std::string source_reader_target(const std::string &request_json) {
+    try {
+        return read_requested_target(request_json);
+    } catch (const nlohmann::json::exception &) {
+        throw py::value_error("invalid source reader target selector");
+    } catch (const fatcat::ProjectSettingsError &) {
+        throw py::value_error("requested source reader target is unavailable in the installed metadata");
+    } catch (const std::filesystem::filesystem_error &) {
+        throw py::value_error("installed source reader target data could not be opened");
+    }
+}
+
 [[noreturn]] void raise_project_validation(const fatcat::ProjectSettingsError &error) {
     if (error.diagnostic_json().empty()) throw py::value_error(error.what());
     const auto type = py::module_::import("fatcat_metadata").attr("ProjectValidationError");
@@ -193,9 +205,11 @@ PYBIND11_MODULE(fatcat_metadata, module) {
            const std::string &model_settings_xml,
            const std::string &request_json) {
             try {
-                const auto target = read_requested_target(request_json);
+                const auto target = source_reader_target(request_json);
                 return fatcat::extract_source_material_slots(
-                    project_json, model_settings_xml, target);
+                    project_json, model_settings_xml, target, request_json);
+            } catch (const fatcat::ProjectSettingsError &error) {
+                raise_project_validation(error);
             } catch (const std::exception &error) {
                 throw py::value_error(error.what());
             }
@@ -203,11 +217,16 @@ PYBIND11_MODULE(fatcat_metadata, module) {
         py::arg("project_json"), py::arg("model_settings_xml"),
         py::arg("request_json"),
         "Extract canonical source slot records for an explicit slicer/version.");
+    module.attr("read_project_material_slots") = module.attr("extract_source_material_slots");
 
     module.def(
         "read_project_layout",
         [](const std::string &project_json, const std::string &request_json) {
-            return fatcat::read_project_layout(project_json, read_requested_target(request_json));
+            try {
+                return fatcat::read_project_layout(project_json, source_reader_target(request_json), request_json);
+            } catch (const fatcat::ProjectSettingsError &error) {
+                raise_project_validation(error);
+            }
         },
         py::arg("project_json"), py::arg("request_json"),
         "Read numeric layout inputs from source project metadata.");
@@ -227,10 +246,14 @@ PYBIND11_MODULE(fatcat_metadata, module) {
            const std::optional<std::string> &source_model_xml,
            const std::optional<std::string> &slice_info_xml,
            const std::optional<std::string> &placement_json) {
-            return fatcat::read_source_metadata(
-                project_json, model_settings_xml, read_requested_target(request_json),
-                optional_view(source_model_xml), optional_view(slice_info_xml),
-                optional_view(placement_json));
+            try {
+                return fatcat::read_source_metadata(
+                    project_json, model_settings_xml, source_reader_target(request_json),
+                    optional_view(source_model_xml), optional_view(slice_info_xml),
+                    optional_view(placement_json), request_json);
+            } catch (const fatcat::ProjectSettingsError &error) {
+                raise_project_validation(error);
+            }
         },
         py::arg("project_json"), py::arg("model_settings_xml"), py::arg("request_json"),
         py::arg("source_model_xml") = py::none(), py::arg("slice_info_xml") = py::none(),

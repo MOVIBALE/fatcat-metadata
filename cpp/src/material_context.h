@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "fatcat/project_settings.h"
+#include "native_slot_schema.h"
 
 namespace fatcat::detail {
 
@@ -39,8 +40,11 @@ struct MaterialFieldRule {
 class MaterialContext {
 public:
     explicit MaterialContext(const nlohmann::json &snapshot);
+    static MaterialContext for_target(const nlohmann::json &target);
     bool is_material(std::string_view key) const;
     bool copies_material(std::string_view key) const;
+    NativeSlotDomain slot_domain(std::string_view key, std::string_view source_slicer,
+                                 std::string_view source_version) const;
     void complete_defaults(nlohmann::json &project) const;
     const std::map<std::string, MaterialFieldRule, std::less<>> &rules() const { return rules_; }
     void record_profile(const nlohmann::json &profile, const std::string &name);
@@ -52,6 +56,7 @@ private:
     std::map<std::string, MaterialFieldRule, std::less<>> rules_;
     std::map<std::string, std::map<std::string, std::size_t>> native_widths_;
     nlohmann::json defaults_;
+    std::string slicer_, version_, saved_format_;
 };
 
 // Private overloads carry runtime knowledge while installed API signatures stay stable.

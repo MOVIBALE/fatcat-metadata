@@ -207,6 +207,24 @@ For a user-provided project, call
 selection policy. Existing unknown project fields are retained. `None` as the
 source is equivalent to the one-argument native-source call.
 
+For Bambu and Orca imports, the input project and the selected output target can
+have different versions. Pass `source_slicer` and `source_version` in the request
+when the producer is known (for example, `BambuStudio` and `02.08.02.61`). In a
+merge, these fields can be supplied on each `merge_sources` entry. When omitted,
+the SDK uses the project's version and the available native layout metadata.
+`read_project_material_slots` (also available as `extract_source_material_slots`)
+and `read_project_layout` accept the same source hints and validate the same slot
+boundaries as the composer.
+
+A slot selection moves the material, its nozzle variants, its device settings
+and the corresponding rows and columns of every flush matrix together.
+Bambu 2.9.2 device width directories are rewritten for the output order.
+For older templates with unresolvable material boundaries, an unchanged layout
+retains the original field. A selection that needs those boundaries raises
+`ProjectValidationError` with `detail["kind"] == "template_layout_error"`.
+Its `field`, `domain`, slot counts, source version and `reason` can be used to
+explain the failure without exposing preset values.
+
 Set `project_preset_name` to a non-empty string to give the exported process
 preset its own project identity. This works through the same composer for
 built-in sources, imported projects and merges. For Bambu-compatible projects,

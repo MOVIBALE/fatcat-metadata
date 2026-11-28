@@ -13,6 +13,7 @@
 #include "difference_index.h"
 #include "filament_projection.h"
 #include "material_context.h"
+#include "project_layout.h"
 #include "project_settings_overrides.h"
 
 namespace fatcat::detail {
@@ -133,19 +134,16 @@ void resize_arrays(json &project, const json &source, std::size_t count, const M
         if (key == "flush_volumes_matrix") {
             if (old_count == 0 || count > old_count) continue;
             const auto pairs = old_count * old_count;
-            if (values.size() % pairs != 0) {
-                values.erase(values.begin() + std::min(values.size(), count * count), values.end());
-                continue;
-            }
+            if (values.size() % pairs != 0)
+                throw_slot_layout_error(SourceDialect::read(source, json::object(), ""), old_count, count,
+                    key, SlotDomain::matrix, values.size(), "expected complete square material planes");
             values = project_filament_matrix(values, old_count, count);
         } else if (fields.is_material(key) || key == "flush_volumes_vector") {
             if (values.size() == count) continue;
-            const bool grouped = old_count > 0 && count <= old_count &&
-                values.size() % old_count == 0 &&
-                // Legacy source generation keeps filament variants but selects
-                // one temperature value; preserved native groups bypass this policy.
-                (key == "flush_volumes_vector" ||
-                 (key.rfind("filament_", 0) == 0 && values.size() > old_count));
+            // This legacy generation policy selects one temperature and keeps
+            // the declared groups of other material options.
+            const bool grouped = old_count > 0 && count <= old_count && values.size() > old_count &&
+                key != "nozzle_temperature" && key != "nozzle_temperature_initial_layer";
             if (grouped) {
                 const auto layout = fields.layout(source, key, old_count);
                 json resized = json::array();
@@ -232,7 +230,8 @@ struct MaterialSelection {
     bool allow_petg_fallback = true;
 };
 
-MaterialSelection material_selection(const json &material, const json &source) {
+MaterialSelection material_selection(const json &material, const json &source,
+                                     std::optional<std::size_t> preferred_slot = std::nullopt) {
     const auto raw_type = material.find("material_type");
     const bool explicit_type = raw_type != material.end() && !raw_type->is_null();
     const auto name = text(material.value("name", json()));
@@ -261,7 +260,8 @@ MaterialSelection material_selection(const json &material, const json &source) {
     for (const auto *key : {"filament_type", "filament_settings_id"}) {
         const auto values = source.find(key);
         if (values == source.end() || !values->is_array()) continue;
-        for (std::size_t i = 0; i < values->size(); ++i) {
+        for (std::size_t offset = 0; offset < values->size(); ++offset) {
+            const auto i = (preferred_slot.value_or(0) % values->size() + offset) % values->size();
             const auto candidate = upper(text(values->at(i)));
             bool matches = result.petg ? candidate.find("PETG") != std::string::npos :
                 plain_pla ? candidate == "PLA" || candidate.find("PLA BASIC") != std::string::npos :
@@ -368,6 +368,33 @@ json petg_value(const std::string &key, const json &current, const MaterialSelec
     return found == compatibility_values.end() ? json() : json(found->second);
 }
 
+// Exact preset selections have already been projected. Only the legacy generated
+// PETG fallback changes values, within each output material's own variant group.
+void apply_projected_material_overrides(json &project, const ProjectLayout &layout, const SlotPlan &plan,
+                                        const std::vector<MaterialSelection> &selections) {
+    if (std::none_of(selections.begin(), selections.end(), [](const auto &m) {
+        return m.apply_override && !m.source_index && m.petg && m.allow_petg_fallback;
+    })) return;
+    for (const auto &[key, field] : layout.fields) {
+        if (field.domain != SlotDomain::material && field.domain != SlotDomain::variant) continue;
+        auto &values = project.at(key);
+        std::size_t offset = 0;
+        for (std::size_t i = 0; i < selections.size(); ++i) {
+            const auto width = layout.ranges(key).slots[plan.source_slots[i]].size;
+            const auto &material = selections[i];
+            if (material.apply_override && !material.source_index && material.petg && material.allow_petg_fallback) {
+                for (std::size_t j = offset; j < offset + width; ++j) {
+                    auto replacement = petg_value(key, values[j], material);
+                    if (replacement.is_null() || replacement == values[j]) continue;
+                    values[j] = std::move(replacement);
+                    mark_slot_difference(project, i, key);
+                }
+            }
+            offset += width;
+        }
+    }
+}
+
 void apply_materials(json &project, const json &source,
                      const std::vector<MaterialSelection> &selected,
                      bool complete_native_defaults, bool scoped_markers,
@@ -442,9 +469,8 @@ void collapse_orca_arrays(json &project, const json &source, std::size_t count,
     const std::set<std::string> grouped = {"flush_volumes_vector", "long_retractions_when_ec",
         "retraction_distances_when_ec", "volumetric_speed_coefficients"};
     for (auto &[key, value] : project.items()) {
-        if (!value.is_array() || value.size() <= count || value.size() % count != 0 ||
-            (!fields.is_material(key) && grouped.count(key) == 0) ||
-            (key.rfind("filament_", 0) != 0 && grouped.count(key) == 0)) continue;
+        if (!value.is_array() || value.size() <= count ||
+            (!fields.is_material(key) && grouped.count(key) == 0)) continue;
         // This is the legacy Orca first-variant output policy, not field-role inference.
         const auto layout = fields.layout(project, key, count);
         json collapsed = json::array();
@@ -486,77 +512,48 @@ void preserve_selected_slots(json &project, const json &source, const json &requ
         throw ProjectSettingsError(
             "filament_source_slots must match the requested source material slots");
     }
-    if (!compact && count > old_count) {
-        throw ProjectSettingsError(
-            "preserve source material mode cannot add slots beyond the imported project");
-    }
-    for (std::size_t i = 0; i < count; ++i) {
-        auto index = compact && count > old_count ? default_slot(source) : i;
-        if (selected != request.end() && selected->at(i).is_null()) {
-            index = default_slot(source);
+    const auto output_count = compact ? count : std::max(count, old_count);
+    for (std::size_t i = 0; i < output_count; ++i) {
+        auto index = i < old_count ? i : default_slot(source);
+        if (i < count && selected != request.end()) {
+            const auto &value = selected->at(i);
+            if (!value.is_null() && !value.is_number_unsigned())
+                throw_slot_layout_error(SourceDialect::read(source, request, ""), old_count, output_count,
+                    "filament_source_slots", SlotDomain::material, selected->size(), "invalid source slot");
+            index = value.is_null() ? default_slot(source) : value.get<std::size_t>();
         }
-        if (selected != request.end() && !selected->at(i).is_null()) {
-            if (!selected->at(i).is_number_unsigned()) {
-                throw ProjectSettingsError(
-                    "filament_source_slots entries must be unsigned source indices or null");
-            }
-            index = selected->at(i).get<std::size_t>();
-        }
-        if (index >= old_count) throw ProjectSettingsError("source material slot is outside the imported project");
+        if (index >= old_count)
+            throw_slot_layout_error(SourceDialect::read(source, request, ""), old_count, output_count,
+                "filament_source_slots", SlotDomain::material, count, "source slot is out of range");
         slots.push_back(index);
     }
     for (auto &[key, values] : project.items()) {
         if (!values.is_array() || values.empty()) continue;
-        if (key == std::string(difference_key)) {
-            if (singleton_difference_allowed && values.size() == 1) continue;
-            const auto expected = old_count + difference_offset + difference_trailing;
-            if (values.size() != expected) {
-                if (strict_difference_shape) {
-                    throw ProjectSettingsError(
-                        "source project " + key +
-                        " count does not match its declared filament-slot protocol");
-                }
+        if (key == difference_key || key == "inherits_group") {
+            const bool differences = key == difference_key;
+            if (differences && singleton_difference_allowed && values.size() == 1) continue;
+            const auto leading = differences ? difference_offset : 1;
+            const auto trailing = differences ? difference_trailing : 1;
+            if (values.size() != leading + old_count + trailing) {
+                if (strict_difference_shape)
+                    throw_slot_layout_error(SourceDialect::read(source, request, ""), old_count, output_count,
+                        key, SlotDomain::scoped, values.size(), "count does not match its declared filament-slot protocol");
                 continue;
             }
-            const auto &original = source.at(std::string(difference_key));
-            if (compact) {
-                json result = json::array();
-                for (std::size_t i = 0; i < difference_offset; ++i) result.push_back(original.at(i));
-                for (auto slot : slots) result.push_back(original.at(slot + difference_offset));
-                for (std::size_t i = 0; i < difference_trailing; ++i) {
-                    result.push_back(original.at(difference_offset + old_count + i));
-                }
-                values = std::move(result);
-            } else {
-                for (std::size_t i = 0; i < slots.size(); ++i) {
-                    values.at(difference_offset + i) = original.at(slots[i] + difference_offset);
-                }
-            }
-        } else if (key == "inherits_group") {
-            if (values.size() != old_count + 2) continue;
-            const auto &original = source.at("inherits_group");
-            if (compact) {
-                json result = json::array({original.at(0)});
-                for (auto slot : slots) result.push_back(original.at(slot + 1));
-                result.push_back(original.back());
-                values = std::move(result);
-            } else {
-                for (std::size_t i = 0; i < slots.size(); ++i) {
-                    values.at(i + 1) = original.at(slots[i] + 1);
-                }
-            }
+            json result = json::array();
+            for (std::size_t i = 0; i < leading; ++i) result.push_back(values[i]);
+            for (auto slot : slots) result.push_back(values[leading + slot]);
+            for (std::size_t i = 0; i < trailing; ++i) result.push_back(values[leading + old_count + i]);
+            values = std::move(result);
         } else if (key == "flush_volumes_matrix") {
-            if (!compact || old_count == 0 || values.size() % (old_count * old_count) != 0) continue;
-            values = project_filament_matrix(values, old_count, slots);
+            if (old_count && values.size() % (old_count * old_count) == 0)
+                values = project_filament_matrix(values, old_count, slots);
         } else if (fields.is_material(key) || key == "flush_volumes_vector") {
             const auto layout = fields.layout(source, key, old_count, true);
-            auto output_slots = slots;
-            if (!compact) {
-                for (std::size_t i = slots.size(); i < old_count; ++i) output_slots.push_back(i);
-            }
             json result = json::array();
-            for (const auto slot : output_slots) {
-                for (const auto &value : layout.group(values, slot)) result.push_back(value);
+            for (std::size_t i = 0; i < slots.size(); ++i) {
+                for (const auto &value : layout.group(values, slots[i]))
+                    result.push_back(key == "filament_self_index" ? json(std::to_string(i + 1)) : value);
             }
             values = std::move(result);
         }
@@ -700,22 +697,27 @@ void apply_source_tower_defaults(json &project, const json &target) {
 }
 
 json compose_source_project(const json &base, const json &request, const json &target) {
-    const MaterialContext fields(target.at("package_dialect").at("filament_snapshot"));
+    const auto fields = detail::MaterialContext::for_target(target);
     return compose_source_project(base, request, target, fields);
 }
 
 json compose_source_project(const json &base, const json &request, const json &target,
                             const MaterialContext &fields) {
     json project = prepare_source_identity(base, request);
-    fields.complete_defaults(project);
-    complete_truncated_flush_pairs(project, target.at("package_dialect"));
     const auto slicer = target.at("target_contract").at("slicer_id").get<std::string>();
     const auto &filament_snapshot = target.at("package_dialect").at("filament_snapshot");
     const auto difference_key = filament_snapshot.at("difference_list_key").get<std::string>();
     const auto difference_offset = filament_snapshot.at("filament_slot_offset").get<std::size_t>();
     const auto difference_trailing = filament_snapshot.at("trailing_entry_count").get<std::size_t>();
+    const auto producer = SourceDialect::read(project, request, slicer);
+    const bool native_layout = ProjectLayout::describes(project, request, slicer);
+    if (native_layout) normalize_native_slot_encodings(project, producer, fields);
+    else {
+        fields.complete_defaults(project);
+        complete_truncated_flush_pairs(project, target.at("package_dialect"));
+    }
     const bool complete_native_defaults = slicer == "ElegooSlicer" || slicer == "QIDIStudio";
-    const bool scoped_markers = complete_native_defaults ||
+    const bool scoped_markers = native_layout || complete_native_defaults ||
         filament_snapshot.value("scoped_difference_entries", false);
     if (complete_native_defaults && !project.contains("filament_diameter")) {
         // Elegoo/QIDI normalize material vectors using this array's length.
@@ -739,17 +741,39 @@ json compose_source_project(const json &base, const json &request, const json &t
         std::vector<MaterialSelection> selected_materials;
         if (!preserve_materials) {
             selected_materials.reserve(materials.size());
-            for (const auto &material : materials) {
-                selected_materials.push_back(material_selection(material, source));
+            for (std::size_t slot = 0; slot < materials.size(); ++slot) {
+                selected_materials.push_back(material_selection(materials[slot], source,
+                    native_layout ? std::make_optional(slot) : std::nullopt));
             }
         }
-        if (preserve_materials || scoped_markers) {
+        if (native_layout) {
+            const auto output_count = compact ? count : std::max(count, filament_count(source));
+            const ProjectLayout layout(source, producer, fields, output_count);
+            SlotPlan plan;
+            const auto indices = request.find("filament_source_slots");
+            if (indices != request.end() && (!indices->is_array() || indices->size() != count))
+                layout.fail("filament_source_slots", SlotDomain::material, indices->size(), "selection length differs from the palette");
+            for (std::size_t i = 0; i < output_count; ++i) {
+                std::size_t from = i < layout.count ? i : default_slot(source);
+                if (i < count && indices != request.end()) {
+                    const auto &slot = indices->at(i);
+                    if (!slot.is_null() && !slot.is_number_unsigned())
+                        layout.fail("filament_source_slots", SlotDomain::material, indices->size(), "invalid source slot");
+                    from = slot.is_null() ? default_slot(source) : slot.get<std::size_t>();
+                } else if (i < selected_materials.size() && selected_materials[i].source_index) {
+                    from = *selected_materials[i].source_index;
+                }
+                plan.source_slots.push_back(from);
+            }
+            layout.project(project, source, plan);
+            apply_projected_material_overrides(project, layout, plan, selected_materials);
+        } else if (preserve_materials || scoped_markers) {
             preserve_selected_slots(project, source, selection_request, count,
                 difference_key, difference_offset, difference_trailing,
                 scoped_markers, true, fields);
         }
         else if (compact) resize_arrays(project, source, count, fields);
-        if (scoped_markers && !preserve_materials) {
+        if (!native_layout && scoped_markers && !preserve_materials) {
             remap_material_difference_sources(
                 project, source, selected_materials, difference_key,
                 difference_offset, difference_trailing, fields);
@@ -758,20 +782,30 @@ json compose_source_project(const json &base, const json &request, const json &t
         for (const auto &material : materials) colors.push_back(material.at("colour"));
         const auto output_count = compact ? count : std::max(count, filament_count(project));
         const auto source_colours = request.value("source_slot_colours", json::object());
+        const auto projected_colours = project.value("filament_colour", json::array());
         for (const auto *key : {"filament_colour", "filament_multi_colour"}) {
             const auto existing = project.find(key);
-            auto values = !compact && existing != project.end() && existing->is_array()
+            auto values = (native_layout || !compact) && existing != project.end() && existing->is_array()
                 ? *existing : json::array();
             while (values.size() < output_count) {
                 values.push_back(source_slot_colour(source_colours, values.size()));
             }
-            for (std::size_t i = 0; i < count; ++i) values.at(i) = colors.at(i);
+            for (std::size_t i = 0; i < count; ++i) {
+                if (native_layout && std::string_view(key) == "filament_multi_colour" &&
+                    i < projected_colours.size() && existing != project.end() &&
+                    i < existing->size() && existing->at(i) != projected_colours[i]) continue;
+                if (native_layout && (existing == project.end() || i >= existing->size() ||
+                                      existing->at(i) != colors.at(i))) mark_slot_difference(project, i, key);
+                values.at(i) = colors.at(i);
+            }
             project[key] = std::move(values);
         }
         if (!preserve_materials) {
-            apply_materials(project, source, selected_materials, complete_native_defaults,
-                scoped_markers, difference_key, difference_offset, difference_trailing, fields);
-            if (slicer == "OrcaSlicer") collapse_orca_arrays(project, source, count, fields);
+            if (!native_layout) {
+                apply_materials(project, source, selected_materials, complete_native_defaults,
+                    scoped_markers, difference_key, difference_offset, difference_trailing, fields);
+            }
+            if (!native_layout && slicer == "OrcaSlicer") collapse_orca_arrays(project, source, count, fields);
             if (slicer == "FlashStudio") flash_routing(project, count);
             if (slicer == "QIDIStudio" && project.contains("default_filament_profile")) {
                 const auto &defaults = project.at("default_filament_profile");
@@ -788,7 +822,7 @@ json compose_source_project(const json &base, const json &request, const json &t
                 }
             }
         }
-        if (compact && !preserve_materials) {
+        if (compact && !native_layout && !preserve_materials) {
             for (const auto *key : {"filament_long_retractions_when_cut", "filament_retraction_distances_when_cut"}) {
                 if (project.contains(key)) project[key] = repeat("nil", count);
             }
@@ -802,9 +836,12 @@ json compose_source_project(const json &base, const json &request, const json &t
     if (project.contains("printer_settings_id")) {
         project["print_compatible_printers"] = json::array({project.at("printer_settings_id")});
     }
-    project["enable_prime_tower"] = "1";
-    std::set<std::string> overrides = {"enable_prime_tower"};
-    if ((preserve_materials || complete_native_defaults) && !merging) {
+    std::set<std::string> overrides;
+    if (!native_layout || !project.contains("enable_prime_tower")) {
+        project["enable_prime_tower"] = "1";
+        overrides.insert("enable_prime_tower");
+    }
+    if (!native_layout && (preserve_materials || complete_native_defaults) && !merging) {
         overrides.insert("filament_colour");
         overrides.insert("filament_multi_colour");
     }
@@ -815,8 +852,10 @@ json compose_source_project(const json &base, const json &request, const json &t
     std::vector<std::string> process_changes;
     apply_scalar_overrides(project, request, target, process_changes);
     overrides.insert(process_changes.begin(), process_changes.end());
-    record_differences(project, overrides, scoped_markers, difference_key,
-                       difference_offset, difference_trailing, fields);
+    if (!native_layout || !overrides.empty()) {
+        record_differences(project, overrides, scoped_markers, difference_key,
+                           difference_offset, difference_trailing, fields);
+    }
     return project;
 }
 
@@ -845,7 +884,7 @@ bool has_native_material_parameters(const json &binding, const json &target,
 }
 
 json native_source_request(const json &project, const json &request, const json &target) {
-    const MaterialContext fields(target.at("package_dialect").at("filament_snapshot"));
+    const auto fields = detail::MaterialContext::for_target(target);
     if (request.value("preserve_source_material_settings", false) || request.contains("merge_sources")) return nullptr;
     const json *machine = nullptr;
     for (const auto &binding : target.at("machine_bindings")) {
@@ -972,14 +1011,23 @@ json source_merge_dialect(const json &dialect, const json &project, const Materi
         if (!values.is_array() || values.empty() || count == 0) continue;
         const bool matrix = key == "flush_volumes_matrix";
         if (!matrix && !fields.is_material(key) && key != "flush_volumes_vector") continue;
-        const auto divisor = matrix ? count * count : count;
+        std::size_t width = 1;
         if (matrix) {
-            if (values.size() % divisor != 0) continue;
+            // Legacy format contracts can retain extra square planes. The axes of
+            // this field are known independently from any material group widths.
+            const auto plane_size = count * count;
+            if (values.size() % plane_size)
+                throw_slot_layout_error(SourceDialect::read(project, json::object(), ""), count, count,
+                    key, SlotDomain::matrix, values.size(), "expected complete square material planes");
+            width = values.size() / plane_size;
         } else {
-            fields.layout(project, key, count, values.size() == 1);
+            const auto layout = fields.layout(project, key, count, values.size() == 1);
+            const auto first = layout.slots.front().size;
+            if (std::all_of(layout.slots.begin(), layout.slots.end(),
+                [first](const auto &range) { return range.size == first; })) width = first;
         }
         rules.push_back({{"keys", json::array({key})}, {"selection", matrix ? "matrix" : key == "filament_self_index" ? "slot_index" : "default_or_group"},
-                         {"group_size", std::max<std::size_t>(1, values.size() / divisor)}, {"broadcast_singleton", !matrix && values.size() == 1},
+                         {"group_size", width}, {"broadcast_singleton", !matrix && values.size() == 1},
                          {"material_source_override", true}});
     }
     snapshot["merged_difference_list_singleton"] = true;

@@ -24,7 +24,7 @@ void check_contract_and_layouts() {
     fatcat::detail::MaterialContext context(snapshot);
     require(context.is_material("safe_temperature"), "declared non-prefix field must be material");
     require(!context.is_material("filament_machine_setting"), "explicit target role must override legacy prefix");
-    require(context.is_material("filament_custom_extension"), "unlisted legacy fields remain supported");
+    require(!context.is_material("filament_custom_extension"), "a prefix alone cannot declare a material axis");
     context.record_profile({{"safe_temperature", {"a", "b"}}}, "PLA");
     context.record_profile(json::object(), "TPU");
     require(snapshot == original, "runtime profile knowledge must not mutate target data");

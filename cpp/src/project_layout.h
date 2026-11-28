@@ -1,0 +1,68 @@
+#pragma once
+
+#include "material_context.h"
+
+#include <optional>
+
+namespace fatcat::detail {
+
+struct SourceDialect {
+    std::string slicer;
+    std::string version;
+
+    static SourceDialect read(const nlohmann::json &project, const nlohmann::json &request,
+                              std::string_view target_slicer);
+};
+
+enum class SlotDomain { material, variant, owner, device, directory, scoped, pairs, matrix };
+
+[[noreturn]] void throw_slot_layout_error(const SourceDialect &source, std::size_t source_slots,
+                                          std::size_t target_slots, std::string_view key, SlotDomain domain,
+                                          std::size_t actual, std::string_view reason, bool declared_field = false);
+
+struct SlotField {
+    SlotDomain domain;
+    // An empty range table for a device means the source did not prove its boundaries.
+    MaterialLayout layout;
+};
+
+struct SlotPlan {
+    std::vector<std::size_t> source_slots;
+    bool identity(std::size_t source_count) const;
+};
+
+// Describes one immutable input. Each source in a merge has its own layout.
+class ProjectLayout {
+public:
+    ProjectLayout(const nlohmann::json &project, SourceDialect source,
+                  const MaterialContext &materials, std::size_t target_slots = 0);
+
+    std::size_t count = 0;
+    std::size_t extruders = 1;
+    SourceDialect source;
+    std::map<std::string, SlotField, std::less<>> fields;
+    std::vector<std::string> directory;
+
+    static bool describes(const nlohmann::json &project, const nlohmann::json &request,
+                          std::string_view target_slicer);
+    bool native_variants() const { return native_variants_; }
+    const MaterialLayout &ranges(const std::string &key) const;
+    MaterialRange range(const std::string &key, std::size_t slot) const;
+    nlohmann::json remap_components(const nlohmann::json &value,
+                                    const std::vector<std::vector<std::size_t>> &outputs_by_source) const;
+    void project(nlohmann::json &out, const nlohmann::json &input, const SlotPlan &plan) const;
+    [[noreturn]] void fail(std::string_view key, SlotDomain domain, std::size_t length,
+                           std::string_view reason) const;
+
+private:
+    std::size_t target_slots_;
+    bool native_variants_ = false;
+    std::map<std::string, std::size_t> lengths_;
+};
+
+std::string encode_device_widths(const std::string &key, const MaterialLayout &ranges);
+void normalize_native_slot_encodings(nlohmann::json &project, const SourceDialect &source,
+                                     const MaterialContext &materials);
+void mark_slot_difference(nlohmann::json &project, std::size_t slot, const std::string &key);
+
+}  // namespace fatcat::detail

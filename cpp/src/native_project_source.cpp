@@ -23,6 +23,7 @@
 #include "prusa_project.h"
 #include "supported_targets.h"
 #include "material_context.h"
+#include "project_layout.h"
 #include "fatcat/project_settings.h"
 #include "fatcat/metadata_components.h"
 #include "fatcat/source_project_settings.h"
@@ -313,14 +314,13 @@ void merge_profile_settings(json &project, const json &profile,
 
 json compose_material_settings(const std::vector<json> &profiles,
                                const std::vector<std::string> &profile_names,
-                               const json &target,
-                               std::vector<std::vector<std::string>> &variant_groups) {
+                               const json &target) {
     if (profiles.empty() || profiles.size() != profile_names.size()) {
         invalid("native source must select one exact filament profile for every source material");
     }
 
     const auto &snapshot = target.at("package_dialect").at("filament_snapshot");
-    const detail::MaterialContext material_context(snapshot);
+    const auto material_context = detail::MaterialContext::for_target(target);
     const auto &target_material_fields = material_context.rules();
 
     const auto variant_rule = target_material_fields.find("filament_extruder_variant");
@@ -332,9 +332,9 @@ json compose_material_settings(const std::vector<json> &profiles,
         variant_rule->second.material_source_override &&
         self_index_rule != target_material_fields.end() &&
         self_index_rule->second.selection == "slot_index";
-    variant_groups.clear();
+    std::vector<std::size_t> variant_widths;
     if (has_native_variant_identity) {
-        variant_groups.reserve(profiles.size());
+        variant_widths.reserve(profiles.size());
         for (std::size_t slot = 0; slot < profiles.size(); ++slot) {
             const auto found = profiles[slot].find("filament_extruder_variant");
             const json *resolved_variants = found == profiles[slot].end()
@@ -345,15 +345,13 @@ json compose_material_settings(const std::vector<json> &profiles,
                 invalid("native material profile '" + profile_names[slot] +
                         "' has no resolved filament_extruder_variant list");
             }
-            std::vector<std::string> variants;
             for (const auto &variant : *resolved_variants) {
                 if (!variant.is_string() || variant.get<std::string>().empty()) {
                     invalid("native material profile '" + profile_names[slot] +
                             "' has an invalid filament_extruder_variant entry");
                 }
-                variants.push_back(variant.get<std::string>());
             }
-            variant_groups.push_back(std::move(variants));
+            variant_widths.push_back(resolved_variants->size());
         }
     }
 
@@ -485,63 +483,20 @@ json compose_material_settings(const std::vector<json> &profiles,
         combined["filament_ids"] = std::move(ids);
     }
 
+    if (!variant_widths.empty()) {
+        json owners = json::array();
+        for (std::size_t i = 0; i < variant_widths.size(); ++i) {
+            for (std::size_t row = 0; row < variant_widths[i]; ++row)
+                owners.push_back(std::to_string(i + 1));
+        }
+        combined["filament_self_index"] = std::move(owners);
+    }
+
     json types = combined.value("filament_type", json());
     if (!types.is_array() || types.size() != profiles.size()) {
         invalid("selected native filament profiles must each provide one material type per slot");
     }
     return combined;
-}
-
-void apply_builtin_native_variant_identity(
-    json &composed, const std::vector<std::string> &profile_names,
-    const std::vector<std::vector<std::string>> &variant_groups) {
-    if (variant_groups.empty()) return;
-    if (variant_groups.size() != profile_names.size() ||
-        !composed.contains("project_settings_json") ||
-        !composed.at("project_settings_json").is_string()) {
-        invalid("native material variant mapping does not match the composed project");
-    }
-
-    std::map<std::string, std::vector<std::string>> variants_by_profile;
-    for (std::size_t slot = 0; slot < profile_names.size(); ++slot) {
-        const auto [entry, inserted] = variants_by_profile.emplace(
-            profile_names[slot], variant_groups[slot]);
-        if (!inserted && entry->second != variant_groups[slot]) {
-            invalid("native material profile '" + profile_names[slot] +
-                    "' has inconsistent variant groups");
-        }
-    }
-
-    auto project = json::parse(composed.at("project_settings_json").get<std::string>());
-    const auto identities = project.find("filament_settings_id");
-    const auto actual_variants = project.find("filament_extruder_variant");
-    if (identities == project.end() || !identities->is_array() ||
-        actual_variants == project.end() || !actual_variants->is_array()) {
-        invalid("native variant-aware project has no final material identities or variant list");
-    }
-
-    json expected_variants = json::array();
-    json self_indexes = json::array();
-    for (std::size_t slot = 0; slot < identities->size(); ++slot) {
-        const auto &identity = identities->at(slot);
-        if (!identity.is_string()) {
-            invalid("native variant-aware project has a non-text material identity");
-        }
-        const auto found = variants_by_profile.find(identity.get<std::string>());
-        if (found == variants_by_profile.end()) {
-            invalid("native variant-aware project has no selected profile map for '" +
-                    identity.get<std::string>() + "'");
-        }
-        for (const auto &variant : found->second) {
-            expected_variants.push_back(variant);
-            self_indexes.push_back(std::to_string(slot + 1));
-        }
-    }
-    if (*actual_variants != expected_variants) {
-        invalid("native material variant fields were not projected in the same order as their identities");
-    }
-    project["filament_self_index"] = std::move(self_indexes);
-    composed["project_settings_json"] = project.dump();
 }
 
 std::vector<const json *> matching_source_rows(const json &index,
@@ -742,7 +697,7 @@ void resolve_source_group_sizes(detail::MaterialContext &materials, const json &
 json compose_builtin_project(const json &input_request, const json &canonical,
                              const json &target, const std::filesystem::path &data_root,
                              bool material_selection_only = false) {
-    detail::MaterialContext field_context(target.at("package_dialect").at("filament_snapshot"));
+    auto field_context = detail::MaterialContext::for_target(target);
     if (input_request.value("project_source", std::string()) != "fatcat_native") {
         invalid("a missing project_json requires project_source='fatcat_native'");
     }
@@ -861,7 +816,6 @@ json compose_builtin_project(const json &input_request, const json &canonical,
         }
     }
     json material_settings = json::object();
-    std::vector<std::vector<std::string>> variant_groups;
     if (selection.at("ready").get<bool>() && retained_materials) {
         const auto &identities = process.at("filament_settings_id");
         for (const auto &name : identities) material_names.push_back(name.get<std::string>());
@@ -881,8 +835,7 @@ json compose_builtin_project(const json &input_request, const json &canonical,
         // A compatible preset in each slot is insufficient: their shared
         // settings must also compose. Prepare once for preflight and export.
         try {
-            material_settings = compose_material_settings(
-                material_profiles, material_names, target, variant_groups);
+            material_settings = compose_material_settings(material_profiles, material_names, target);
         } catch (const ProjectSettingsError &error) {
             selection["ready"] = false;
             selection["issues"].push_back({
@@ -979,7 +932,6 @@ json compose_builtin_project(const json &input_request, const json &canonical,
     request["preserve_source_material_settings"] = true;
     auto composed = json::parse(detail::compose_project_with_context(
         std::move(project), std::move(request), canonical, target, field_context));
-    if (!retained_materials) apply_builtin_native_variant_identity(composed, material_names, variant_groups);
     if (compatibility) composed["process_source"] = provenance;
     if (retained_materials) {
         auto material_provenance = provenance;
@@ -1521,7 +1473,7 @@ std::string compose_project_settings_from_data(std::string_view project_json,
     if (detail::prusa::is_target(target)) {
         return detail::prusa::compose(json::parse(project_json), request, target).dump();
     }
-    detail::MaterialContext field_context(target.at("package_dialect").at("filament_snapshot"));
+    auto field_context = detail::MaterialContext::for_target(target);
     resolve_source_group_sizes(field_context, json::parse(project_json), request, data_root);
     if (request.contains("merge_sources") && request.contains("source_materials")) {
         const auto &palette = required_array(request, "source_materials", "merged request");
@@ -1574,19 +1526,36 @@ std::string compose_project_settings_from_data(std::string_view project_json,
                 if (first.at(key) != defaults.at(key)) invalid("missing palette completion hardware differs from source");
             }
             const auto &snapshot = target.at("package_dialect").at("filament_snapshot");
-            const auto normalized = detail::prepare_source_merge_project(first, snapshot, field_context);
+            const auto slicer = request.at("slicer_id").get<std::string>();
+            json hints = request;
+            const auto &first_source = request.at("merge_sources").front();
+            for (const char *key : {"source_slicer", "source_version"})
+                if (first_source.contains(key)) hints[key] = first_source.at(key);
+            const bool native_source = detail::ProjectLayout::describes(first, hints, slicer);
+            const auto producer = detail::SourceDialect::read(first, hints, slicer);
+            auto normalized = native_source ? first : detail::prepare_source_merge_project(first, snapshot, field_context);
+            if (native_source) detail::normalize_native_slot_encodings(normalized, producer, field_context);
             // Retain the source process and hardware, including unknown fields.
             // Only fields declared by the target as material-slot data come
             // from the native defaults; this is not another process authority.
             json carrier = normalized;
-            const auto merge_dialect = detail::source_merge_dialect(
-                target.at("package_dialect"), normalized, field_context);
-            for (const auto &rule : merge_dialect.at("filament_snapshot").at("array_rules")) {
-                for (const auto &key_value : rule.at("keys")) {
-                    const auto key = key_value.get<std::string>();
-                    if (defaults.contains(key)) carrier[key] = defaults.at(key);
-                    else carrier.erase(key);
-                }
+            std::set<std::string> slot_keys;
+            if (native_source) {
+                // The carrier borrows hardware and process settings, but all its material
+                // data (including variant owners and device widths) comes from the new presets.
+                const detail::ProjectLayout original_layout(normalized, producer, field_context, palette.size());
+                for (const auto &[key, field] : original_layout.fields) slot_keys.insert(key);
+                const auto native_version = request.at("application_version").get<std::string>();
+                const detail::ProjectLayout default_layout(defaults, {slicer, native_version}, field_context, palette.size());
+                for (const auto &[key, field] : default_layout.fields) slot_keys.insert(key);
+            } else {
+                const auto merge_dialect = detail::source_merge_dialect(target.at("package_dialect"), normalized, field_context);
+                for (const auto &rule : merge_dialect.at("filament_snapshot").at("array_rules"))
+                    for (const auto &key : rule.at("keys")) slot_keys.insert(key.get<std::string>());
+            }
+            for (const auto &key : slot_keys) {
+                if (defaults.contains(key)) carrier[key] = defaults.at(key);
+                else carrier.erase(key);
             }
             const auto difference_key = snapshot.at("difference_list_key").get<std::string>();
             if (defaults.contains(difference_key)) carrier[difference_key] = defaults.at(difference_key);
@@ -1598,7 +1567,7 @@ std::string compose_project_settings_from_data(std::string_view project_json,
                 for (std::size_t i = 0; i < offset; ++i) entries.at(i) = original.at(i);
                 for (std::size_t i = 0; i < tail; ++i) entries.at(entries.size() - tail + i) = original.at(original.size() - tail + i);
             }
-            if (first.contains("inherits_group")) {
+            if (first.contains("inherits_group") && !first.at("inherits_group").empty()) {
                 const auto &original = first.at("inherits_group");
                 if (!original.is_array() || original.size() != first.at("filament_settings_id").size() + 2) {
                     invalid("source inherits_group does not match its material slots");
@@ -1619,7 +1588,12 @@ std::string compose_project_settings_from_data(std::string_view project_json,
                     {"material_id", defaults.at("filament_settings_id").at(index)}});
             }
             if (!slots.empty()) {
-                request["merge_sources"].push_back({{"source_id", id}, {"project_settings", carrier}, {"slots", slots}});
+                json native_source_row = {{"source_id", id}, {"project_settings", carrier}, {"slots", slots}};
+                if (native_source) {
+                    native_source_row["source_slicer"] = slicer;
+                    native_source_row["source_version"] = request.at("application_version");
+                }
+                request["merge_sources"].push_back(std::move(native_source_row));
                 resolve_source_group_sizes(field_context, carrier, native_request, data_root);
             }
             // Native transition defaults supply only pairs absent from every

@@ -290,6 +290,66 @@ void two_nozzle_matrix_planes_project_through_merge_entrypoint() {
            "merged source composition must preserve row-major nozzle planes");
 }
 
+void custom_variant_and_device_groups_follow_the_same_selected_materials() {
+    const json item = device("BambuStudio", "bambu-lab:h2c");
+    json source = {
+        {"version", "02.09.02.62"}, {"printer_model", "Bambu Lab H2C"},
+        {"nozzle_diameter", {"0.4", "0.4"}}, {"curr_bed_type", "Textured PEI Plate"},
+        {"filament_settings_id", {"Custom A", "Custom B", "Custom C"}},
+        {"filament_type", {"PLA", "PLA", "PETG"}},
+        {"filament_colour", {"#001122", "#334455", "#667788"}},
+        {"filament_self_index", {"1", "2", "2", "2", "3", "3"}},
+        {"filament_extruder_variant", {"Direct Drive Standard", "Direct Drive Standard",
+                                       "Direct Drive High Flow", "Direct Drive E3D High Flow",
+                                       "Direct Drive Standard", "Direct Drive High Flow"}},
+        {"nozzle_temperature", {"207", "211", "212", "213", "221", "222"}},
+        {"filament_dev_ams_drying_temperature", {"30", "45", "46", "47", "48", "50", "51"}},
+        {"filament_dev_value_count", {"filament_dev_ams_drying_temperature:1,4,2"}},
+        {"filament_retract_length_toolchange", {"nil", "nil", "nil"}},
+        {"printer_extruder_id", {"1", "1", "1", "2", "2"}},
+        {"flush_volumes_vector", {"80", "90", "100", "110", "120", "130"}},
+        {"flush_volumes_matrix", {"0", "101", "102", "110", "0", "112", "120", "121", "0",
+                                  "0", "201", "202", "210", "0", "212", "220", "221", "0"}},
+        {"inherits_group", {"process", "base-a", "base-b", "base-c", "printer"}},
+        {"different_settings_to_system", {"layer_height", "", "", "", "nozzle_diameter"}},
+    };
+    json request = selection(item, 2, 0);
+    request["filament_source_slots"] = {1, 0};
+    request["filament_colour"] = request["filament_multi_colour"] = {"#334455", "#001122"};
+    request["source_materials"] = {
+        {{"name", "B"}, {"colour", "#334455"}},
+        {{"name", "A"}, {"colour", "#001122"}},
+    };
+    request["preserve_source_material_settings"] = true;
+    for (const auto *mode : {"preserve_source", "target_binding"}) {
+        request["hardware_mode"] = mode;
+        const auto out = compose(source, request);
+        expect(out.at("filament_self_index") == json::array({"1", "1", "1", "2"}) &&
+               out.at("nozzle_temperature") == json::array({"211", "212", "213", "207"}),
+               std::string(mode) + " lost the selected material's full variant group");
+        expect(out.at("filament_dev_ams_drying_temperature") == json::array({"45", "46", "47", "48", "30"}) &&
+               out.at("filament_dev_value_count") == json::array({"filament_dev_ams_drying_temperature:4,1"}),
+               std::string(mode) + " failed to rewrite the device field and its width directory together");
+        expect(out.at("filament_retract_length_toolchange") == json::array({"nil", "nil"}) &&
+               out.at("printer_extruder_id") == source.at("printer_extruder_id"),
+               std::string(mode) + " mixed nullable slot values or physical extruders with variant rows");
+        expect(out.at("flush_volumes_matrix") == json::array({"0", "110", "101", "0", "0", "210", "201", "0"}),
+               std::string(mode) + " failed to project both axes in both nozzle planes");
+    }
+    source["filament_dev_value_count"] = {"filament_dev_ams_drying_temperature:1,0,2"};
+    try {
+        compose(source, request);
+    } catch (const fatcat::ProjectSettingsError &error) {
+        expect(!error.diagnostic_json().empty(), "invalid device widths need a structured diagnostic");
+        const auto detail = json::parse(error.diagnostic_json());
+        expect(detail.at("kind") == "template_layout_error" && detail.at("source_slots") == 3 &&
+               detail.at("target_slots") == 2 && detail.at("source_version") == source.at("version"),
+               "the C++ diagnostic must distinguish source and target layouts");
+        return;
+    }
+    throw std::runtime_error("a zero width in a device directory was accepted");
+}
+
 void material_sources_copy_whole_groups_and_preserve_unselected_tail() {
     for (const auto *slicer : {"BambuStudio", "OrcaSlicer"}) {
         const json item = device(slicer, "bambu-lab:p1s");
@@ -774,6 +834,7 @@ int main() {
         {"hardware groups and default temperatures", hardware_groups_and_temperatures_have_different_source_selection},
         {"K4 drying and two-nozzle matrix planes", two_nozzle_matrix_planes_project_top_left_rows_and_columns},
         {"merged two-nozzle matrix planes", two_nozzle_matrix_planes_project_through_merge_entrypoint},
+        {"custom material axes through public C++ compose", custom_variant_and_device_groups_follow_the_same_selected_materials},
         {"material source groups and preserve tail", material_sources_copy_whole_groups_and_preserve_unselected_tail},
         {"mixed N=9 preserve/native separation", mixed_nine_slot_source_preserves_or_explicitly_rebuilds_materials},
         {"per-field difference provenance and machine tail", difference_rows_follow_each_field_and_keep_the_actual_machine_tail},

@@ -34,6 +34,8 @@ class _MergeSlot(TypedDict):
 
 class _MergeSource(TypedDict):
     source_id: str
+    source_slicer: NotRequired[str]
+    source_version: NotRequired[str]
     slots: list[_MergeSlot]
     # The first source uses the project's positional argument instead.
     project_settings: NotRequired[_Object]
@@ -42,6 +44,8 @@ class _MergeSource(TypedDict):
 class _ProjectRequest(TypedDict, total=False):
     slicer_id: Required[str]
     application_version: Required[str]
+    source_slicer: str
+    source_version: str
     project_source: str
     machine_uid: str
     nozzle_uid: str
@@ -110,9 +114,20 @@ class _MaterialSelection(TypedDict):
     issues: list[_MaterialSelectionIssue]
 
 
+class _TemplateLayoutError(TypedDict):
+    kind: str
+    field: str
+    domain: str
+    source_slots: int
+    target_slots: int
+    actual_length: int
+    source_slicer: str
+    source_version: str
+    reason: str
+
 class ProjectValidationError(ValueError):
     """A user-correctable native selection failure with structured diagnostics."""
-    detail: _MaterialSelection
+    detail: _MaterialSelection | _TemplateLayoutError
 
 
 def resolve_project_materials(request: _ProjectRequest) -> _MaterialSelection:
@@ -249,12 +264,19 @@ def list_project_options(request: _Object) -> _Object: ...
 def list_native_fields(slicer_id: str, application_version: str = "") -> _Object: ...
 def patch_wipe_tower(project_json: str, settings_json: str, dialect_json: str) -> str: ...
 def source_material_settings_parts(request_json: str) -> str: ...
-def extract_source_material_slots(project_json: str, model_settings_xml: str, request_json: str) -> str: ...
-def read_project_layout(project_json: str, request_json: str) -> str: ...
+def extract_source_material_slots(project_json: str, model_settings_xml: str, request_json: str) -> str:
+    """Read source slots in order. The selector can supply source_slicer and source_version."""
+    ...
+read_project_material_slots = extract_source_material_slots
+def read_project_layout(project_json: str, request_json: str) -> str:
+    """Read physical layout using the producer's material and extruder axes."""
+    ...
 def read_placement_warnings(placement_json: str | None) -> str: ...
 def read_source_metadata(project_json: str, model_settings_xml: str, request_json: str,
                          source_model_xml: str | None = None, slice_info_xml: str | None = None,
-                         placement_json: str | None = None) -> str: ...
+                         placement_json: str | None = None) -> str:
+    """Read the input project's slots and geometry using its selector or embedded producer identity."""
+    ...
 def serialize_layer_config_ranges(data_json: str, fine_layer_height_mm: float) -> str: ...
 def read_model_object_metadata(model_xml: str) -> str: ...
 def validate_template_hardware(template_json: str, expected_project_json: str,
