@@ -3,7 +3,7 @@
 import unittest
 
 import fatcat_metadata as fatcat
-from test_template_slot_layout import DIFFERENCES, MATRIX, TEMPERATURE, request_for, synthetic_project
+from test_template_slot_layout import DIFFERENCES, MATRIX, TEMPERATURE, request_for, selection, synthetic_project
 
 
 def merge(projects, *, fallback=None):
@@ -24,6 +24,31 @@ def merge(projects, *, fallback=None):
 
 
 class NativeMergeProjectionTests(unittest.TestCase):
+    def test_compact_disabled_mixed_defaults_survive_projection_and_merge(self):
+        project = synthetic_project("P2S", [3, 3, 1], {}, directory=False)
+        defaults = {
+            "filament_is_mixed": "0", "filament_mixed_gradient": "0",
+            "filament_mixed_gradient_per_part": "0", "filament_mixed_components": "",
+            "filament_mixed_sublayer_ratios": "", "filament_mixed_gradient_range": "",
+            "filament_mixed_gradient_curve": "",
+        }
+        project.update({key: [value] for key, value in defaults.items()})
+        for slots in ([0, 1, 2], [2, 0]):
+            projected = fatcat.compose_project_settings(project, selection(project, slots))["project_settings"]
+            for key, value in defaults.items():
+                self.assertEqual(projected[key], [value])
+        explicit = dict(project, filament_is_mixed=["0", "1", "0"],
+                        filament_mixed_components=["", "1,3", ""])
+        fallback = synthetic_project("P2S", [1] * 4, {}, directory=False)
+        output = merge([(project, [(0, 2)]), (explicit, [(1, 0), (2, 1), (3, 2)])], fallback=fallback)
+        self.assertEqual(output["filament_is_mixed"], ["0", "0", "1", "0"])
+        self.assertEqual(output["filament_mixed_components"], ["", "", "2,4", ""])
+        for key, value in defaults.items():
+            malformed = dict(project, **{key: ["1" if value == "0" else "1,2"]})
+            with self.subTest(field=key), self.assertRaises(fatcat.ProjectValidationError) as raised:
+                fatcat.compose_project_settings(malformed, selection(malformed, [2, 0]))
+            self.assertEqual(raised.exception.detail["field"], key)
+
     def test_legacy_device_ranges_accept_proven_edges_and_identity(self):
         project = synthetic_project("P2S", [1] * 4, {TEMPERATURE: [4, 2, 3, 4]}, directory=False)
         project["inherits_group"][1:-1] = ["Bambu PLA Basic @BBL P2S", "", "", "Bambu PLA Basic @BBL P2S"]

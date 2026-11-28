@@ -58,6 +58,16 @@ bool field_name(std::string_view text) {
 
 std::size_t length(const json &value) { return value.is_array() ? value.size() : 0; }
 
+// Bambu saves disabled mixed-filament settings as their single schema default.
+// A non-default value has slot identity and cannot use this representation.
+bool neutral_mixed_default(std::string_view key, const json &value) {
+    if (key == "filament_is_mixed" || key == "filament_mixed_gradient" ||
+        key == "filament_mixed_gradient_per_part") return value == "0";
+    if (key == "filament_mixed_components" || key == "filament_mixed_sublayer_ratios" ||
+        key == "filament_mixed_gradient_range" || key == "filament_mixed_gradient_curve") return value == "";
+    return false;
+}
+
 MaterialLayout device_ranges(const json &project, const SourceDialect &source,
                              const std::string &key, std::size_t count, std::size_t total) {
     if (total == count) return ranges_from(Widths(count, 1));
@@ -343,8 +353,10 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
                 if (role == NativeSlotDomain::unknown &&
                     (rule == materials.rules().end() || !rule->second.material_source_override)) continue;
                 if (!value.is_array()) continue; // The native filament schema also contains scalar options.
-                if (n != count) fail(key, domain, n, "expected one material value per slot");
-                layout = ranges_from(Widths(count, 1));
+                if (n == count) layout = ranges_from(Widths(count, 1));
+                else if (bbl && n == 1 && neutral_mixed_default(key, value.front()))
+                    layout.slots.assign(count, {0, 1});
+                else fail(key, domain, n, "expected one material value per slot");
             }
         }
         lengths_[key] = n;
@@ -403,6 +415,9 @@ void ProjectLayout::project(json &out, const json &input, const SlotPlan &plan) 
     for (std::size_t i = 0; i < slots.size(); ++i) outputs_by_source[slots[i]].push_back(i);
     for (const auto &[key, field] : fields) {
         const auto &values = input.at(key);
+        // A disabled default is independent of the material order. In a merge
+        // the repeated source range still provides a value for each output slot.
+        if (field.domain == SlotDomain::material && values.size() == 1 && count > 1) continue;
         json result = json::array();
         if (field.domain == SlotDomain::directory) {
             for (const auto &name : directory) {
