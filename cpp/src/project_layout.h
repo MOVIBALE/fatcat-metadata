@@ -53,6 +53,7 @@ private:
 };
 
 std::string encode_device_widths(const std::string &key, const MaterialLayout &ranges);
+bool allows_uniform_short_variant(std::string_view key, const nlohmann::json &value);
 void normalize_native_slot_encodings(nlohmann::json &project, const SourceDialect &source,
                                      const MaterialContext &materials);
 void mark_slot_difference(nlohmann::json &project, std::size_t slot, const std::string &key);

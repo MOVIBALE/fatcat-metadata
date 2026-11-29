@@ -5,6 +5,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -141,24 +142,24 @@ public:
 
     const json &index() const { return index_; }
 
-    const json &field_definitions(const json &source) {
+    const json &field_inventory(const json &source) {
         const auto identity = source.at("slicer_id").get<std::string>() + ":" +
                               source.at("application_version").get<std::string>();
-        const auto found = fields_.find(identity);
-        if (found != fields_.end()) return found->second;
+        const auto found = inventories_.find(identity);
+        if (found != inventories_.end()) return found->second;
         const auto root = data_root_.parent_path();
         const auto targets = read_json(safe_path(root, "translations/supported-targets.json"),
                                        "supported targets");
         for (const auto &target : targets.at("targets")) {
             if (target.at("slicer_id") != source.at("slicer_id") ||
                 target.at("application_version") != source.at("application_version")) continue;
-            const auto inventory = read_json(safe_path(root, "translations/native-fields/" +
+            auto inventory = read_json(safe_path(root, "translations/native-fields/" +
                 required_string(target, "filename", "target")), "native field inventory");
             if (inventory.at("slicer_id") != source.at("slicer_id") ||
                 inventory.at("application_version") != source.at("application_version")) {
                 invalid("native field inventory identity differs from selected source");
             }
-            return fields_.emplace(identity, inventory.at("fields")).first->second;
+            return inventories_.emplace(identity, std::move(inventory)).first->second;
         }
         invalid("native field inventory is unavailable for selected source");
     }
@@ -181,7 +182,7 @@ private:
     std::filesystem::path data_root_;
     json index_;
     std::map<std::string, json> profiles_;
-    std::map<std::string, json> fields_;
+    std::map<std::string, json> inventories_;
 
     json resolve(const std::string &profile_path,
                  std::vector<std::string> &ancestry) {
@@ -312,16 +313,39 @@ void merge_profile_settings(json &project, const json &profile,
     }
 }
 
+// A shared slice option must agree across presets. An opaque vendor annotation
+// can be kept verbatim only when all presets supply the same effective value.
+void copy_shared_setting(json &project, const std::string &key, const std::vector<json> &profiles,
+                         const std::vector<std::string> &names, const json *fallback, bool recognized) {
+    const auto effective = [&](const json &profile) -> const json * {
+        const auto found = profile.find(key);
+        return found == profile.end() ? fallback : &*found;
+    };
+    const json *first = effective(profiles.front());
+    for (std::size_t slot = 1; slot < profiles.size(); ++slot) {
+        const json *other = effective(profiles[slot]);
+        if (first == other || (first && other && *first == *other)) continue;
+        if (recognized) {
+            invalid("native material profiles disagree on non-material setting '" + key +
+                    "' between '" + names.front() + "' and '" + names[slot] +
+                    "'; select profiles with a shared value");
+        }
+        return;
+    }
+    if (first) project[key] = *first;
+}
+
 json compose_material_settings(const std::vector<json> &profiles,
-                               const std::vector<std::string> &profile_names,
-                               const json &target) {
+                               const std::vector<std::string> &profile_names, const json &snapshot,
+                               const detail::MaterialContext &material_context, const json &inventory) {
     if (profiles.empty() || profiles.size() != profile_names.size()) {
         invalid("native source must select one exact filament profile for every source material");
     }
 
-    const auto &snapshot = target.at("package_dialect").at("filament_snapshot");
-    const auto material_context = detail::MaterialContext::for_target(target);
     const auto &target_material_fields = material_context.rules();
+    const auto &dialect = material_context.target().application;
+    const auto &registered = inventory.at("fields");
+    const bool exact_source = inventory.at("source").value("exact_application_definitions", false);
 
     const auto variant_rule = target_material_fields.find("filament_extruder_variant");
     const auto self_index_rule = target_material_fields.find("filament_self_index");
@@ -375,89 +399,79 @@ json compose_material_settings(const std::vector<json> &profiles,
     json combined = json::object();
     for (const auto &key : keys) {
         const auto target_field = target_material_fields.find(key);
-        const bool material_field = target_field != target_material_fields.end()
-            ? target_field->second.material_source_override
-            : material_context.copies_material(key);
-        if (!material_field) {
-            const json *selected = nullptr;
-            std::size_t selected_slot = 0;
-            bool missing = false;
-            for (std::size_t slot = 0; slot < profiles.size(); ++slot) {
-                const auto found = profiles[slot].find(key);
-                if (found == profiles[slot].end()) {
-                    missing = true;
-                    continue;
-                }
-                if (selected == nullptr) {
-                    selected = &*found;
-                    selected_slot = slot;
-                } else if (*selected != *found) {
-                    invalid("native material profiles disagree on non-material setting '" + key +
-                            "' between '" + profile_names[selected_slot] + "' and '" +
-                            profile_names[slot] + "'; select profiles with a shared value");
-                }
-            }
-            if (selected == nullptr) {
-                if (const auto *default_value = native_schema_default(snapshot, key)) {
-                    combined[key] = *default_value;
-                }
-                continue;
-            }
-            if (missing) {
-                const auto *default_value = native_schema_default(snapshot, key);
-                if (default_value == nullptr || *selected != *default_value) {
-                    invalid("native material profile '" + profile_names[selected_slot] +
-                            "' defines non-material setting '" + key +
-                            "' while another selected profile omits it; no matching native schema default is recorded");
-                }
-            }
-            combined[key] = *selected;
+        const auto role = material_context.source_domain(dialect, key);
+        const bool flush_pair = key == "flush_volumes_vector";
+        const auto entry = registered.find(key);
+        const bool registered_option = entry != registered.end() &&
+            (entry->contains("native_export_shape") || (exact_source && entry->contains("definitions")));
+        const auto *fallback = native_schema_default(snapshot, key);
+        if (!flush_pair && !detail::is_material_domain(role)) {
+            // Slot invariance alone does not register a print setting. Orca
+            // also declares fixed G-code placeholders such as filament_extruder_id.
+            copy_shared_setting(combined, key, profiles, profile_names, fallback,
+                                registered_option || target_field != target_material_fields.end());
             continue;
         }
-
+        // Presets sometimes carry optional vendor metadata with a known slot
+        // shape but no registered setting or schema default. Copy a complete
+        // column; a missing annotation cannot invalidate the selected materials.
+        const bool preset_only = role == detail::NativeSlotDomain::material && !registered_option &&
+                                 target_field == target_material_fields.end();
         std::vector<json> groups;
         for (std::size_t slot = 0; slot < profiles.size(); ++slot) {
             const auto &profile = profiles[slot];
             const auto found = profile.find(key);
-            if (found == profile.end()) {
-                const auto *default_value = native_schema_default(snapshot, key);
-                if (default_value == nullptr) {
-                    invalid("native material profile '" + profile_names[slot] +
-                            "' omits slice setting '" + key +
+            if (found == profile.end() || (found->is_array() && found->empty())) {
+                if (!fallback) {
+                    if (preset_only) break;
+                    const auto reason = found == profile.end() ? "' omits slice setting '" : "' has an empty slice setting '";
+                    invalid("native material profile '" + profile_names[slot] + reason + key +
                             "' and the exact target has no recorded native schema default");
                 }
-                groups.push_back(material_default_group(*default_value, key));
-                continue;
+                groups.push_back(material_default_group(*fallback, key));
+            } else {
+                groups.push_back(found->is_array() ? *found : json::array({*found}));
             }
-            json group = found->is_array() ? *found : json::array({*found});
-            if (group.empty()) {
-                const auto *default_value = native_schema_default(snapshot, key);
-                if (default_value == nullptr) {
-                    invalid("native material profile '" + profile_names[slot] +
-                            "' has an empty slice setting '" + key +
-                            "' and the exact target has no recorded native schema default");
-                }
-                group = material_default_group(*default_value, key);
-            }
-            groups.push_back(std::move(group));
         }
+        if (groups.size() != profiles.size()) continue;
 
+        const bool on_variant_axis = role == detail::NativeSlotDomain::variant && !variant_widths.empty();
+        // The native loader also accepts one common scalar per slot. Mixed
+        // singleton/full groups need explicit rows to retain their owners.
+        const bool common_singleton = on_variant_axis && groups.front().size() == 1 &&
+            detail::allows_uniform_short_variant(key, groups.front().front()) &&
+            std::all_of(groups.begin() + 1, groups.end(), [&](const json &v) { return v == groups.front(); });
+        const bool declared_group = target_field != target_material_fields.end() &&
+            target_field->second.material_source_override && target_field->second.selection == "default_or_group";
         json joined = json::array();
         for (std::size_t slot = 0; slot < groups.size(); ++slot) {
             const std::size_t group_width = groups[slot].size();
-            const bool declared_group = target_field != target_material_fields.end() &&
-                target_field->second.material_source_override &&
-                target_field->second.selection == "default_or_group";
-            const auto profile_variants = profiles[slot].find("filament_extruder_variant");
-            // Parameters on a declared native variant axis use one value per
-            // listed material variant, including temperature arrays.
-            const bool matches_variant_axis = has_native_variant_identity &&
-                profile_variants != profiles[slot].end() && profile_variants->is_array() &&
-                group_width == profile_variants->size();
+            if (flush_pair && group_width != 2) {
+                invalid("native material field '" + key + "' requires a load/unload pair in '" + profile_names[slot] + "'");
+            }
+            if (on_variant_axis) {
+                const auto width = variant_widths[slot];
+                if (group_width == 1 && !common_singleton) {
+                    for (std::size_t row = 0; row < width; ++row) joined.push_back(groups[slot].front());
+                    continue;
+                }
+                if (group_width != 1 && group_width != width) {
+                    invalid("native material field '" + key + "' in '" + profile_names[slot] +
+                            "' does not match its filament_extruder_variant rows");
+                }
+            }
             const bool matches_declared_width = target_field != target_material_fields.end() &&
                 group_width == target_field->second.group_size;
-            if (group_width > 1 && !declared_group && !matches_variant_axis &&
+            if (group_width > 1 && !flush_pair && !declared_group && !on_variant_axis &&
                 !matches_declared_width) {
+                // A cross-slicer preset may repeat an ordinary per-slot option
+                // for each of its variants. Only equal rows have a single value.
+                if (role == detail::NativeSlotDomain::material && !variant_widths.empty() &&
+                    group_width == variant_widths[slot] && std::adjacent_find(groups[slot].begin(),
+                        groups[slot].end(), std::not_equal_to<>()) == groups[slot].end()) {
+                    joined.push_back(groups[slot].front());
+                    continue;
+                }
                 invalid("native material field '" + key + "' in '" + profile_names[slot] +
                         "' has unsupported group width " + std::to_string(group_width) +
                         " for its native role");
@@ -835,7 +849,8 @@ json compose_builtin_project(const json &input_request, const json &canonical,
         // A compatible preset in each slot is insufficient: their shared
         // settings must also compose. Prepare once for preflight and export.
         try {
-            material_settings = compose_material_settings(material_profiles, material_names, target);
+            material_settings = compose_material_settings(material_profiles, material_names,
+                target.at("package_dialect").at("filament_snapshot"), field_context, catalog.field_inventory(source));
         } catch (const ProjectSettingsError &error) {
             selection["ready"] = false;
             selection["issues"].push_back({
@@ -983,7 +998,7 @@ json process_choices(const json &source, NativeProfileCatalog &catalog) {
                 alias = last == std::string::npos ? "" : alias.substr(0, last + 1);
                 choice["alias"] = alias;
                 choice["available"] = preset_compatible_with_printer(
-                    profile, machine, name, catalog.field_definitions(source));
+                    profile, machine, name, catalog.field_inventory(source).at("fields"));
                 if (!choice["available"].get<bool>()) {
                     choice["unavailable_reason"] = "native process profile is not compatible with '" + name + "'";
                 }
@@ -1057,7 +1072,7 @@ json material_choices(const json &source, const json &target, const json &plates
             profile = catalog.resolve(required_string(option, "path", "native material"));
             type = native_profile_material_type(profile, name);
             machine_compatible = preset_compatible_with_printer(
-                profile, machine, machine_name, catalog.field_definitions(source));
+                profile, machine, machine_name, catalog.field_inventory(source).at("fields"));
         } catch (const ProjectSettingsError &error) {
             choice["unavailable_reason"] = error.what();
             choice["source_unavailable"] = true;

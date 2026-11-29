@@ -1,7 +1,12 @@
 """Native material defaults must cover every tool used by the slicer."""
 
 import copy
+import json
+from pathlib import Path
+import shutil
+import tempfile
 import unittest
+from unittest.mock import patch
 
 import fatcat_metadata as fatcat
 
@@ -29,7 +34,107 @@ def template_request(slots, hardware_mode="preserve_source"):
     return result
 
 
+def orca_request(machine, nozzle, materials):
+    return {
+        "project_source": "fatcat_native", "slicer_id": "OrcaSlicer",
+        "application_version": "2.4.2", "machine_uid": f"bambu-lab:{machine}",
+        "nozzle_uid": f"nozzle:{nozzle}mm", "build_plate_uid": "plate:textured-pei",
+        "hardware_mode": "preserve_source", "material_mode": "preserve_template",
+        "filament_slot_mode": "preserve", "preserve_source_material_settings": True,
+        "source_materials": [{"name": f"Material {i}", "material_type": kind, "colour": "#123456"}
+                             for i, kind in enumerate(materials)],
+    }
+
+
 class NativeMaterialArrayTests(unittest.TestCase):
+    def test_orca_builtin_variants_roundtrip_with_two_physical_nozzles(self):
+        for count in (1, 4, 8):
+            with self.subTest(count=count):
+                request = orca_request("h2d", "0.4", ["PLA"] * count)
+                project = fatcat.compose_project_settings(request)["project_settings"]
+                expected = {
+                    "filament_self_index": [str(i + 1) for i in range(count) for _ in range(2)],
+                    "long_retractions_when_ec": ["1", "1"] * count,
+                    "retraction_distances_when_ec": ["10", "10"] * count,
+                    "volumetric_speed_coefficients": ["0 0 0 0 0 0"] * (2 * count),
+                }
+                # Give each slot a distinct flush pair so exchanging axes is observable.
+                project["flush_volumes_vector"] = [str(i + 10) for i in range(2 * count)]
+                selector = dict(request)
+                del selector["project_source"]
+                raw, target = json.dumps(project), json.dumps(selector)
+                self.assertEqual(json.loads(fatcat.read_project_layout(raw, target))["extruder_count"], 2)
+                slots = json.loads(fatcat.read_project_material_slots(raw, "<config/>", target))
+                self.assertEqual([s["material_id"] for s in slots], project["filament_ids"])
+                output = fatcat.compose_project_settings(project, selector)["project_settings"]
+                for key, values in {**expected, "flush_volumes_vector": project["flush_volumes_vector"]}.items():
+                    self.assertEqual(project[key], values, key)
+                    self.assertEqual(output[key], values, key)
+
+    def test_orca_a1_mixed_materials_ignore_unregistered_profile_conflicts(self):
+        for nozzle in ("0.2", "0.4", "0.6", "0.8"):
+            with self.subTest(nozzle=nozzle):
+                request = orca_request("a1", nozzle, ["PLA", "PETG"])
+                self.assertTrue(fatcat.resolve_project_materials(request)["ready"])
+                project = fatcat.compose_project_settings(request)["project_settings"]
+                self.assertEqual(project["filament_type"], ["PLA", "PETG"])
+                self.assertEqual(len(project["retraction_distances_when_ec"]), len(project["filament_self_index"]))
+                # Once saved in a user project, the same opaque key is owned by that project.
+                project["pre_start_fan_time"] = ["7", "9", "11"]
+                del request["project_source"]
+                imported = fatcat.compose_project_settings(project, request)["project_settings"]
+                self.assertEqual(imported["pre_start_fan_time"], ["7", "9", "11"])
+
+    def test_unequal_preset_widths_keep_retractions_and_flush_pairs_on_their_own_axes(self):
+        request = orca_request("a1", "0.2", ["PLA", "PETG"])
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "fatcat_metadata_data"
+            shutil.copytree(Path(fatcat.__file__).parent / data.name, data)
+            root = data / "native_project_sources"
+            index = json.loads((root / "source-index.json").read_text(encoding="utf-8"))
+            source = next(row for row in index["sources"] if all(row[key] == request[key]
+                          for key in ("slicer_id", "nozzle_uid", "machine_uid")))
+            paths = {p["name"]: root / p["path"] for p in source["filament_profile_options"] if "path" in p}
+            names = [f"Bambu {kind} Basic @BBL A1 0.2 nozzle" for kind in ("PLA", "PETG")]
+            pla, petg = [json.loads(paths[name].read_text(encoding="utf-8")) for name in names]
+            pla.update(filament_extruder_variant=["Standard", "High flow", "Third"],
+                       long_retractions_when_ec=["0", "1", "1"], retraction_distances_when_ec=["7", "8", "9"],
+                       flush_volumes_vector=["21", "32"], filament_extruder_id=["1", "2"],
+                       slow_down_min_speed=["20", "20", "20"])
+            petg.update(long_retractions_when_ec=["1"], retraction_distances_when_ec=["4"],
+                        flush_volumes_vector=["43", "54"], filament_extruder_id=["3"], slow_down_min_speed=["10"])
+            paths[names[0]].write_text(json.dumps(pla), encoding="utf-8")
+            paths[names[1]].write_text(json.dumps(petg), encoding="utf-8")
+            with patch.object(fatcat, "__file__", str(data.parent / "fatcat_metadata.so")):
+                project = fatcat.compose_project_settings(request)["project_settings"]
+                self.assertEqual(project["filament_self_index"], ["1", "1", "1", "2"])
+                self.assertEqual(project["long_retractions_when_ec"], ["0", "1", "1", "1"])
+                self.assertEqual(project["retraction_distances_when_ec"], ["7", "8", "9", "4"])
+                self.assertEqual(project["flush_volumes_vector"], ["21", "32", "43", "54"])
+                self.assertEqual(project["slow_down_min_speed"], ["20", "10"])
+                self.assertNotIn("filament_extruder_id", project)  # Orca G-code placeholder only.
+
+                pla["slow_down_min_speed"] = ["20", "25", "20"]
+                paths[names[0]].write_text(json.dumps(pla), encoding="utf-8")
+                with self.assertRaisesRegex(fatcat.ProjectValidationError, "slow_down_min_speed"):
+                    fatcat.compose_project_settings(request)
+                pla["slow_down_min_speed"] = ["20", "20", "20"]
+
+                # The same total length with the wrong per-preset partition must fail.
+                pla["retraction_distances_when_ec"] = ["7", "8"]
+                petg["retraction_distances_when_ec"] = ["9", "4"]
+                paths[names[0]].write_text(json.dumps(pla), encoding="utf-8")
+                paths[names[1]].write_text(json.dumps(petg), encoding="utf-8")
+                with self.assertRaisesRegex(fatcat.ProjectValidationError, "retraction_distances_when_ec"):
+                    fatcat.compose_project_settings(request)
+
+                pla.update(retraction_distances_when_ec=["7", "8", "9"], layer_height="0.12")
+                petg.update(retraction_distances_when_ec=["4"], layer_height="0.16")
+                paths[names[0]].write_text(json.dumps(pla), encoding="utf-8")
+                paths[names[1]].write_text(json.dumps(petg), encoding="utf-8")
+                with self.assertRaisesRegex(fatcat.ProjectValidationError, "non-material setting 'layer_height'"):
+                    fatcat.compose_project_settings(request)
+
     def test_native_multitool_defaults_cover_every_material(self):
         for machine, nozzle in (("creator-5", "0.4"), ("creator-5-pro", "0.4"),
                                 ("creator-5", "0.25"), ("ad5x", "0.4")):

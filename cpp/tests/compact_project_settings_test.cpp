@@ -632,7 +632,7 @@ void native_material_compaction_still_obeys_the_explicit_final_cut_policy() {
     }
 }
 
-void routing_difference_tokens_follow_their_own_sources_not_material_overrides() {
+void flush_pairs_and_material_variants_track_their_respective_sources() {
     const json item = device("OrcaSlicer", "bambu-lab:p1s");
     json source = source_for(item);
     source["different_settings_to_system"] = json::array({
@@ -645,14 +645,14 @@ void routing_difference_tokens_follow_their_own_sources_not_material_overrides()
     request["filament_colour"] = repeated(2, "#123456");
     const auto out = compose(source, request);
     expect(out.at("different_settings_to_system").at(1) ==
-               "filament_colour;filament_flow_ratio;filament_multi_colour;flush_volumes_vector;long_retractions_when_ec;nozzle_temperature;unknown0;unknown7",
-           "routing fields must retain their actual source registrations even though material source overrides do not apply to them: " +
+               "filament_colour;filament_flow_ratio;filament_multi_colour;flush_volumes_vector;nozzle_temperature;unknown0;unknown7",
+           "slot 0 retains its flush marker and uses the retraction marker from selected material 7: " +
                out.at("different_settings_to_system").at(1).dump());
     expect(out.at("flush_volumes_vector") == json::array({source.at("flush_volumes_vector").at(0), source.at("flush_volumes_vector").at(1),
                                                            source.at("flush_volumes_vector").at(2), source.at("flush_volumes_vector").at(3)}),
            "routing source tracking must not change its actual values");
-    expect(out.at("long_retractions_when_ec") == sequence(4, "retraction-"),
-           "routing arrays must keep their slot sources when a material source is selected");
+    expect(out.at("long_retractions_when_ec") == json({"retraction-14", "retraction-15", "retraction-2", "retraction-3"}),
+           "both retraction variants must follow their selected materials");
 }
 
 void explicit_default_material_identity_follows_the_final_material_mode() {
@@ -845,7 +845,7 @@ int main() {
         {"M32 expansion retains source K4 groups", expanded_m32_palette_does_not_reinterpret_four_source_variants_as_slots},
         {"unchanged compact colour registrations", unchanged_compact_colours_keep_their_original_material_registrations},
         {"native compact final cut policy", native_material_compaction_still_obeys_the_explicit_final_cut_policy},
-        {"routing differences keep their actual sources", routing_difference_tokens_follow_their_own_sources_not_material_overrides},
+        {"flush and retraction sources", flush_pairs_and_material_variants_track_their_respective_sources},
         {"explicit default follows final material identity", explicit_default_material_identity_follows_the_final_material_mode},
         {"real mixed-source material override registration", real_mixed_source_groups_register_overrides_against_the_output_identity},
         {"complete-group material value comparison", material_override_comparison_checks_complete_groups_and_actual_values},
