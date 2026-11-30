@@ -32,6 +32,28 @@ TARGET_FILES = {
 
 
 class PublicNativeSourceTests(unittest.TestCase):
+    def test_orca_tower_layout_uses_the_process_prime_volume(self):
+        selector = {"slicer_id": "OrcaSlicer", "application_version": "2.4.2"}
+        settings = fatcat.compose_project_settings({
+            **selector, "project_source": "fatcat_native",
+            "machine_uid": "bambu-lab:p1s", "nozzle_uid": NOZZLE_UID,
+            "build_plate_uid": "plate:textured-pei",
+            "source_materials": [
+                {"name": f"PLA {index}", "material_type": "PLA", "colour": colour}
+                for index, colour in enumerate(("#FFFFFF", "#FF0000", "#FFFF00", "#0000FF"))
+            ],
+        })["project_settings"]
+        self.assertEqual(float(settings["prime_volume"]), 45.0)
+        for process_volume, expected in ((None, 45.0), ("22", 22.0), ("76", 76.0)):
+            with self.subTest(process_volume=process_volume):
+                template = {**settings, "filament_prime_volume": ["30", "30", "30", "30"]}
+                if process_volume is None:
+                    del template["prime_volume"]
+                else:
+                    template["prime_volume"] = process_volume
+                layout = json.loads(fatcat.read_project_layout(json.dumps(template), json.dumps(selector)))
+                self.assertEqual(layout["purge_volume"], expected)
+
     def test_guider_fixed_plate_is_used_by_preflight_and_composition(self):
         request = {
             "project_source": "fatcat_native", "slicer_id": "FlashStudio",

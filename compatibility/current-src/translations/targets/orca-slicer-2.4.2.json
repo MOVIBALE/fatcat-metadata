@@ -2663,6 +2663,7 @@
   "package_dialect": {
     "wipe_tower_placement": {
       "native_defaults": {
+        "prime_volume": "45",
         "wipe_tower_wall_type": "rib",
         "wipe_tower_rib_width": "8",
         "wipe_tower_extra_rib_length": "0",
