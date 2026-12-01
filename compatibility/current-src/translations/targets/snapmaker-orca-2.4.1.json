@@ -236,6 +236,9 @@
           "filament_shrink": [
             "100%"
           ],
+          "filament_volume_type": [
+            "standard"
+          ],
           "filament_shrinkage_compensation_z": [
             "100%"
           ],
@@ -404,6 +407,15 @@
             "textured_cool_plate_temp_initial_layer",
             "textured_plate_temp",
             "textured_plate_temp_initial_layer"
+          ]
+        },
+        {
+          "selection": "default",
+          "group_size": 1,
+          "material_source_override": true,
+          "pad_with_schema_default": true,
+          "keys": [
+            "filament_volume_type"
           ]
         },
         {

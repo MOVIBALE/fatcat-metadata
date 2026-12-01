@@ -70,10 +70,13 @@ class PublicNativeSourceTests(unittest.TestCase):
             **target, "project_source": "fatcat_native", "source_materials": materials,
         })["project_settings"]
         self.assertEqual(source["filament_flow_step_size"], ["2", "1"])
+        self.assertEqual(source["filament_volume_type"], ["standard", "standard"])
         self.assertEqual(source["additional_cooling_fan_speed"][:2], ["80", "100"])
         self.assertEqual(source["filament_flow_ratio"][:2], ["0.97", "0.98"])
         # User templates can use local preset names unknown to the SDK.
         source["filament_settings_id"] = ["Custom Glow", "Custom Basic"]
+        # Snapmaker fills a missing project choice with standard when adding a slot.
+        source["filament_volume_type"] = ["high_flow"]
         ordered = fatcat.compose_project_settings(source, {
             **target, "hardware_mode": "preserve_source", "material_mode": "preserve_template",
             "preserve_source_material_settings": True, "filament_slot_mode": "compact",
@@ -82,6 +85,7 @@ class PublicNativeSourceTests(unittest.TestCase):
             "filament_colour": [m["colour"] for m in reversed(materials)],
         })["project_settings"]
         self.assertEqual(ordered["filament_flow_step_size"], ["1", "2"])
+        self.assertEqual(ordered["filament_volume_type"], ["standard", "high_flow"])
         self.assertEqual(ordered["filament_flow_support"], ["standard", "standard", "high_flow"])
         for key in ("additional_cooling_fan_speed", "filament_flow_ratio", "nozzle_temperature"):
             self.assertEqual(ordered[key], [source[key][2], *source[key][:2]], key)

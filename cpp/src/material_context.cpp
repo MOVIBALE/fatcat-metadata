@@ -43,7 +43,7 @@ MaterialContext::MaterialContext(const nlohmann::json &snapshot) {
             rules_[key.get<std::string>()] = {
                 rule.value("material_source_override", false),
                 rule.value("selection", std::string()), rule.value("group_size", std::size_t{1}),
-                rule.value("segment_lengths", std::string())};
+                rule.value("segment_lengths", std::string()), rule.value("pad_with_schema_default", false)};
         }
     }
     const auto defaults = snapshot.find("native_schema_defaults");
@@ -88,10 +88,16 @@ void MaterialContext::complete_defaults(nlohmann::json &project) const {
     for (const auto &[key, fallback] : defaults_.items()) {
         if (!copies_material(key) || !fallback.is_array() || fallback.empty()) continue;
         auto value = project.find(key);
+        const auto rule = rules_.find(key);
+        // Native project choices retain existing entries and initialize each new slot separately.
+        if (rule != rules_.end() && rule->second.pad_with_schema_default &&
+            value != project.end() && value->is_array() && fallback.size() == 1) {
+            value->get_ref<nlohmann::json::array_t &>().resize(count, fallback.front());
+            continue;
+        }
         if (value == project.end() || (value->is_array() && value->empty())) {
             auto values = nlohmann::json::array();
             std::size_t rows = count;
-            const auto rule = rules_.find(key);
             if (rule != rules_.end() && !rule->second.segment_lengths.empty() &&
                 project.contains("filament_flow_support") && project.contains(rule->second.segment_lengths)) {
                 rows = 0;
@@ -103,7 +109,6 @@ void MaterialContext::complete_defaults(nlohmann::json &project) const {
             }
             project[key] = std::move(values);
         } else {
-            const auto rule = rules_.find(key);
             // Native get_at() broadcasts a scalar default. Materialize it for
             // consumers that index the vector directly (e.g. tower planning).
             // Variant groups and explicit per-slot edits keep their own shape.

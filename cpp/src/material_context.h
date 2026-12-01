@@ -35,6 +35,7 @@ struct MaterialFieldRule {
     std::string selection;
     std::size_t group_size;
     std::string segment_lengths;
+    bool pad_with_schema_default;
 };
 
 struct SourceDialect {

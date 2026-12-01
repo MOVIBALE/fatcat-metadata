@@ -540,6 +540,7 @@ constexpr Field fields[] = {
     {"filament_velocity_adaptation_factor", 48},
     {"filament_vendor", 37},
     {"filament_volume_map", 9},
+    {"filament_volume_type", 44},
     {"filament_wipe", 40},
     {"filament_wipe_distance", 40},
     {"filament_z_hop", 40},
