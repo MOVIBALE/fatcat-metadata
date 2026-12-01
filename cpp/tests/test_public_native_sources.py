@@ -32,6 +32,20 @@ TARGET_FILES = {
 
 
 class PublicNativeSourceTests(unittest.TestCase):
+    def test_qidi_q2_multicolour_uses_each_slots_shrinkage_and_native_id(self):
+        names = ["QIDI PLA Rapido @Qidi Q2 0.4 nozzle", "QIDI PLA Rapido Matte @Qidi Q2 0.4 nozzle"]
+        project = fatcat.compose_project_settings({
+            "slicer_id": "QIDIStudio", "application_version": "02.07.02.73",
+            "project_source": "fatcat_native", "machine_uid": "qidi:q2",
+            "nozzle_uid": NOZZLE_UID, "build_plate_uid": "plate:cool",
+            "source_materials": [
+                {"name": name, "colour": colour, "native_filament_profile_name": name}
+                for name, colour in zip(names, ("#FF2233", "#2255FF"))
+            ],
+        })["project_settings"]
+        self.assertEqual(project["filament_shrink"], ["100%", "100%"])
+        self.assertEqual(project["filament_ids"], ["QFA02", "QFA03"])
+
     def test_snapmaker_u1_waits_for_the_selected_tool_at_each_nozzle_size(self):
         materials = {
             "0.2": "Snapmaker PLA Matte @U1 0.2 nozzle",
