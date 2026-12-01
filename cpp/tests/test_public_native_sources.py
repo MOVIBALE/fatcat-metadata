@@ -112,6 +112,36 @@ class PublicNativeSourceTests(unittest.TestCase):
                 layout = json.loads(fatcat.read_project_layout(json.dumps(template), json.dumps(selector)))
                 self.assertEqual(layout["purge_volume"], expected)
 
+    def test_snapmaker_tower_accounts_for_active_ramming_and_distinct_material_bands(self):
+        selector = {"slicer_id": "SnapmakerOrca", "application_version": "2.4.1"}
+        project = fatcat.compose_project_settings({
+            **selector, "project_source": "fatcat_native", "machine_uid": "snapmaker:u1",
+            "nozzle_uid": NOZZLE_UID, "build_plate_uid": "plate:textured-pei",
+            "source_materials": [
+                {"name": "Glow", "colour": "#FFFFFF",
+                 "native_filament_profile_name": "Snapmaker PLA Glow @U1 0.4 nozzle"},
+                {"name": "PETG", "colour": "#0000FF",
+                 "native_filament_profile_name": "Snapmaker PETG Translucent @U1 0.4 nozzle"},
+            ],
+        })["project_settings"]
+
+        def layout(**settings):
+            return json.loads(fatcat.read_project_layout(
+                json.dumps({**project, **settings}), json.dumps(selector)))
+
+        native = layout()
+        self.assertEqual(native["filament_change_volume"], 10)
+        self.assertTrue(native["tower_cyclic_toolchanges"])
+        self.assertFalse(layout(filament_adhesiveness_category=["100", "100"])["tower_cyclic_toolchanges"])
+        self.assertEqual(layout(filament_minimal_purge_on_wipe_tower=["15", "15", "72", "72"])["purge_volume"], 72)
+        options = {"filament_multitool_ramming_volume": ["10", "55", "40", "80"],
+                   "filament_multitool_ramming_flow": ["20", "20", "0", "20"],
+                   "filament_multitool_ramming": ["1", "1", "1", "0"]}
+        self.assertEqual(layout(**options)["filament_change_volume"], 10)
+        high_flow = {**options, "filament_volume_type": ["high_flow", "high_flow"]}
+        self.assertEqual(layout(**high_flow)["filament_change_volume"], 55)
+        self.assertEqual(layout(**high_flow, single_extruder_multi_material="1")["filament_change_volume"], 0)
+
     def test_guider_fixed_plate_is_used_by_preflight_and_composition(self):
         request = {
             "project_source": "fatcat_native", "slicer_id": "FlashStudio",

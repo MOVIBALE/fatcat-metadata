@@ -255,6 +255,53 @@ double largest(const json &value, double fallback = 0.0) {
     return values.empty() ? fallback : *std::max_element(values.begin(), values.end());
 }
 
+// Snapmaker indexes each tool's ramming settings through its selected flow
+// variant. A disabled high-flow row must not enlarge a standard-flow tower.
+double snapmaker_ramming_volume(const json &project, const json &target) {
+    if (number(project.value("single_extruder_multi_material", json(true)), 1.0) != 0.0) return 0.0;
+    const auto ids = project.value("filament_settings_id", json::array());
+    if (!ids.is_array() || ids.empty()) return 0.0;
+    const auto modes = project.value("filament_volume_type", json::array());
+    const auto labels = project.value("filament_flow_support", json::array());
+    const auto flags = project.value("filament_multitool_ramming", json(false));
+    const auto flow = project.value("filament_multitool_ramming_flow", json(10.0));
+    const auto volume = project.value("filament_multitool_ramming_volume", json(10.0));
+    const bool global = number(project.value("enable_filament_ramming", json(true)), 1.0) != 0.0;
+    const auto at = [](const json &values, std::size_t index, double fallback) {
+        if (!values.is_array() || values.empty()) return number(values, fallback);
+        return number(values.at(index < values.size() ? index : 0), fallback);
+    };
+    detail::MaterialLayout groups;
+    if (project.contains("filament_flow_step_size")) {
+        // A native default may be shared by all slots. Use the widest declared
+        // axis so a singleton label does not collapse per-tool values.
+        const char *axis = nullptr;
+        std::size_t width = 0;
+        for (const char *key : {"filament_flow_support", "filament_multitool_ramming",
+                                "filament_multitool_ramming_flow", "filament_multitool_ramming_volume"}) {
+            const auto field = project.find(key);
+            if (field != project.end() && field->is_array() && field->size() > width) {
+                axis = key;
+                width = field->size();
+            }
+        }
+        if (axis) groups = detail::MaterialContext::for_target(target).layout(project, axis, ids.size(), true);
+    }
+    double peak = 0.0;
+    for (std::size_t slot = 0; slot < ids.size(); ++slot) {
+        const auto range = groups.slots.empty() ? detail::MaterialRange{slot, 1} : groups.slots.at(slot);
+        auto row = range.begin;
+        if (modes.is_array() && slot < modes.size() && labels.is_array()) {
+            for (std::size_t i = range.begin; i < range.begin + range.size && i < labels.size(); ++i) {
+                if (labels[i] == modes[slot]) { row = i; break; }
+            }
+        }
+        if (global || (at(flags, row, 0.0) != 0.0 && at(flow, row, 10.0) > 0.0))
+            peak = std::max(peak, at(volume, row, 10.0));
+    }
+    return peak;
+}
+
 std::string lowercase(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
         return static_cast<char>(std::tolower(ch));
@@ -613,6 +660,18 @@ json project_layout(json project, const json &target,
     const auto change_volume = [&](const char *length_key) {
         return largest(value(length_key)) * std::acos(-1.0) * filament_diameter * filament_diameter / 4.0;
     };
+    double filament_change_volume = change_volume("filament_change_length");
+    bool reserve_full_cycle = placement_geometry.value("cyclic_toolchanges", false);
+    if (slicer == "SnapmakerOrca") {
+        purge_volume = std::max(purge_volume, largest(value("filament_minimal_purge_on_wipe_tower")));
+        filament_change_volume = std::max(filament_change_volume, snapmaker_ramming_volume(project, target));
+        // WipeTower2 sums the peak depth of each adhesion category. Their
+        // maxima can occur on different layers, requiring all N transition
+        // bands even when a single layer visits only N-1 new tools.
+        const auto categories = numbers(value("filament_adhesiveness_category"));
+        reserve_full_cycle |= std::adjacent_find(categories.begin(), categories.end(),
+            [](double a, double b) { return a != b; }) != categories.end();
+    }
     const auto brim_type = lowercase(trim(scalar_text(value("brim_type"))));
     const auto no_model_brim = brim_type == "no_brim" || brim_type == "none" || brim_type == "0";
     const auto tower_brim = number(value("prime_tower_brim_width"));
@@ -683,10 +742,10 @@ json project_layout(json project, const json &target,
         {"tower_brim_width", tower_brim},
         {"tower_brim_auto", tower_brim < 0.0},
         {"purge_volume", purge_volume},
-        {"filament_change_volume", change_volume("filament_change_length")},
+        {"filament_change_volume", filament_change_volume},
         {"nozzle_change_volume", hotend_tool_changes ? change_volume("filament_change_length_nc") : 0.0},
         {"tower_infill_spacing_ratio", std::max(0.01, infill_ratio)},
-        {"tower_cyclic_toolchanges", placement_geometry.value("cyclic_toolchanges", false)},
+        {"tower_cyclic_toolchanges", reserve_full_cycle},
         {"uses_rib_wall", uses_rib},
         {"tower_wall_types", wall_types},
         {"tower_rib_width", std::max(0.0, number(value(rib_width_key)))},
