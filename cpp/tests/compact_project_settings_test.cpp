@@ -997,28 +997,28 @@ void identity_petg_edits_require_resolved_temperature_limits() {
 }
 
 void orca_short_variant_prefixes_match_explicit_tables() {
-    const json label = "Direct Drive Standard";
+    const std::string label = "Direct Drive Standard";
     auto source = two_slot_project();
     auto request = native_selection(source, {1});
     request["source_slicer"] = "OrcaSlicer";
     const auto control = [&] {
         auto full = source;
         full["filament_self_index"] = {"1", "2"};
-        full["filament_extruder_variant"] = {label, label};
+        full["filament_extruder_variant"] = json::array({label, label});
         return compose(full, request);
     }();
     for (const auto &owners : {json({"1", "2"}), json({"1"})}) {
         source["filament_self_index"] = owners;
-        source["filament_extruder_variant"] = {label};
+        source["filament_extruder_variant"] = json::array({label});
         expect(compose(source, request) == control, "a short owner or label prefix must select the same second slot");
     }
     source["filament_self_index"] = {"0"};
     expect_error([&] { compose(source, request); }, "filament_self_index");
     add_two_variants(source);
-    source["filament_extruder_variant"] = {label};
+    source["filament_extruder_variant"] = json::array({label});
     expect_error([&] { compose(source, request); }, "filament_extruder_variant");
     source = {{"version", "02.08.01.55"}, {"filament_settings_id", sequence(9, "Material ")},
-              {"filament_colour", repeated(9, "#112233")}, {"filament_extruder_variant", {label, label}}};
+              {"filament_colour", repeated(9, "#112233")}, {"filament_extruder_variant", json::array({label, label})}};
     request = native_selection(source, {8, 0});
     request["source_slicer"] = "OrcaSlicer";
     auto reordered = compose(source, request);
