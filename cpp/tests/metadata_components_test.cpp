@@ -49,7 +49,7 @@ std::string read_file(const std::string &relative_path) {
 json target_data() {
     return json::parse(read_file(
         "compatibility/current-src/translations/targets/"
-        "bambu-studio-02.09.01.70.json"));
+        "bambu-studio-02.09.02.62.json"));
 }
 
 json project_data() {
@@ -69,7 +69,7 @@ json project_data() {
 json metadata_request() {
     return {
         {"slicer_id", "BambuStudio"},
-        {"application_version", "02.09.01.70"},
+        {"application_version", "02.09.02.62"},
         {"assembly_id", 7},
         {"instance_id", "9"},
         {"identify_id", "1"},
@@ -616,13 +616,13 @@ void test_output_is_stable_and_does_not_reset_project_materials() {
 
 void test_orca_uses_shared_model_parts_and_its_own_dialect() {
     const json orca = json::parse(read_file(
-        "compatibility/current-src/translations/targets/orca-slicer-2.4.2.json"));
+        "compatibility/current-src/translations/targets/orca-slicer-2.5.3.json"));
     const json project = project_data();
     json request = metadata_request();
     const json bambu_result = compose(project, request);
     expect_error([&] { compose(project, request, orca); }, "slicer/version");
     request["slicer_id"] = "OrcaSlicer";
-    request["application_version"] = "2.4.2";
+    request["application_version"] = "2.5.3";
     const json orca_result = compose(project, request, orca);
     request.erase("application_version");
     expect_error([&] { compose(project, request, orca); }, "application_version");
@@ -735,9 +735,9 @@ void test_bambu_composes_all_metadata_parts_and_relationships() {
 void test_orca_omits_bambu_only_components_and_relationships() {
     json request = full_component_request();
     request["slicer_id"] = "OrcaSlicer";
-    request["application_version"] = "2.4.2";
+    request["application_version"] = "2.5.3";
     const json orca = json::parse(read_file(
-        "compatibility/current-src/translations/targets/orca-slicer-2.4.2.json"));
+        "compatibility/current-src/translations/targets/orca-slicer-2.5.3.json"));
     const json result = compose(project_data(), request, orca);
 
     expect(!has_part_role(result, "filament_sequence"),

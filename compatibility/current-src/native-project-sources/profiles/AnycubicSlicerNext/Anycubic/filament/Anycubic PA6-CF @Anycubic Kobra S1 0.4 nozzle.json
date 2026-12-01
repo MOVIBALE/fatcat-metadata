@@ -89,17 +89,26 @@
     "fan_cooling_layer_time": [
         "100"
     ],
+    "fan_cooling_layer_time_BRASS": [
+        "30"
+    ],
     "fan_cooling_layer_time_HS": [
         "30"
     ],
     "fan_max_speed": [
         "100"
     ],
+    "fan_max_speed_BRASS": [
+        "30"
+    ],
     "fan_max_speed_HS": [
         "30"
     ],
     "fan_min_speed": [
         "100"
+    ],
+    "fan_min_speed_BRASS": [
+        "0"
     ],
     "fan_min_speed_HS": [
         "0"
@@ -242,11 +251,17 @@
     "nozzle_temperature": [
         "205"
     ],
+    "nozzle_temperature_BRASS": [
+        "300"
+    ],
     "nozzle_temperature_HS": [
         "300"
     ],
     "nozzle_temperature_initial_layer": [
         "215"
+    ],
+    "nozzle_temperature_initial_layer_BRASS": [
+        "300"
     ],
     "nozzle_temperature_initial_layer_HS": [
         "300"
@@ -283,6 +298,9 @@
     ],
     "slow_down_layer_time": [
         "8"
+    ],
+    "slow_down_layer_time_BRASS": [
+        "6"
     ],
     "slow_down_layer_time_HS": [
         "6"

@@ -1,0 +1,24 @@
+{
+    "compatible_printers": [
+        "Flashforge Creator 5 0.4 nozzle",
+        "Flashforge Creator 5 0.6 nozzle",
+        "Flashforge Creator 5 0.8 nozzle"
+    ],
+    "filament_extruder_variant": [
+        "Direct Drive Standard"
+    ],
+    "filament_flow_ratio": [
+        "0.7"
+    ],
+    "filament_settings_id": [
+        "Flashforge PLA LW @FF C5"
+    ],
+    "from": "system",
+    "inherits": "Flashforge PLA Basic @FF C5",
+    "instantiation": "true",
+    "is_custom_defined": "0",
+    "name": "Flashforge PLA LW @FF C5",
+    "setting_id": "BvbdlXDp9x09R1ex",
+    "type": "filament",
+    "version": "2.4.0.8"
+}

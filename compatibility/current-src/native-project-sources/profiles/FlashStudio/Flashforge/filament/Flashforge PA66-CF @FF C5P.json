@@ -1,0 +1,24 @@
+{
+    "compatible_printers": [
+        "Flashforge Creator 5 Pro 0.4 nozzle",
+        "Flashforge Creator 5 Pro 0.6 nozzle",
+        "Flashforge Creator 5 Pro 0.8 nozzle"
+    ],
+    "filament_extruder_variant": [
+        "Direct Drive Standard"
+    ],
+    "filament_settings_id": [
+        "Flashforge PA66-CF @FF C5P"
+    ],
+    "filament_type": [
+        "PA-CF"
+    ],
+    "from": "system",
+    "inherits": "Flashforge PA-CF @FF C5P",
+    "instantiation": "true",
+    "is_custom_defined": "0",
+    "name": "Flashforge PA66-CF @FF C5P",
+    "setting_id": "tkVV9SKuJi2T6OuF",
+    "type": "filament",
+    "version": "2.4.0.8"
+}

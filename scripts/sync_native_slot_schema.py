@@ -25,6 +25,7 @@ BAMBU = (
 ORCA = (
     ("2.4.2", "8500fcdccaa10b5099ac20d252af3a7c560046f1"),
     ("2.5.1", "eef7710cb102fdb51a9bcdbd9efd61047f44774a"),
+    ("2.5.3", "40c05129f566f3aef354ef4f9a6b3761fc678365"),
 )
 SOURCE = "src/libslic3r/"
 PROFILE_DIR = "resources/profiles/"

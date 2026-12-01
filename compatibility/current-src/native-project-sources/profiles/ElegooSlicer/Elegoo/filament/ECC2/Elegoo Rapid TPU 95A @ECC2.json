@@ -6,6 +6,9 @@
 	"from": "system",
 	"setting_id": "ERTPU95AECC2",
 	"instantiation": "true",
+	"filament_density": [
+		"1.27"
+	],
 	"pressure_advance": [
 		"0.1"
 	],

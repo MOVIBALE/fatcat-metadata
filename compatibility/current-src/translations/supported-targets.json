@@ -2,14 +2,14 @@
   "targets": [
     {
       "slicer_id": "BambuStudio",
-      "application_version": "02.09.01.70",
-      "filename": "bambu-studio-02.09.01.70.json",
+      "application_version": "02.09.02.62",
+      "filename": "bambu-studio-02.09.02.62.json",
       "template_import": true
     },
     {
       "slicer_id": "OrcaSlicer",
-      "application_version": "2.4.2",
-      "filename": "orca-slicer-2.4.2.json",
+      "application_version": "2.5.3",
+      "filename": "orca-slicer-2.5.3.json",
       "template_import": true
     },
     {
@@ -22,31 +22,38 @@
       "slicer_id": "ElegooSlicer",
       "application_version": "1.5.3.5",
       "filename": "elegoo-slicer-1.5.3.5.json",
-      "template_import": true
+      "template_import": true,
+      "profile_pack": {
+        "vendor": "Elegoo",
+        "version": "01.05.03.08"
+      }
     },
     {
       "slicer_id": "AnycubicSlicerNext",
-      "application_version": "2.0.0.6",
-      "filename": "anycubic-slicer-next-2.0.0.6.json",
+      "application_version": "2.0.0.7",
+      "filename": "anycubic-slicer-next-2.0.0.7.json",
       "template_import": true
     },
     {
       "slicer_id": "FlashStudio",
-      "application_version": "1.7.19",
-      "filename": "flash-studio-1.7.19.json",
+      "application_version": "1.7.23",
+      "filename": "flash-studio-1.7.23.json",
       "template_import": false
     },
     {
       "slicer_id": "SnapmakerOrca",
-      "application_version": "2.4.1",
-      "filename": "snapmaker-orca-2.4.1.json",
-      "profile_pack": {"vendor": "Snapmaker", "version": "02.03.04.05"},
+      "application_version": "2.4.2",
+      "filename": "snapmaker-orca-2.4.2.json",
+      "profile_pack": {
+        "vendor": "Snapmaker",
+        "version": "02.03.09.00"
+      },
       "template_import": true
     },
     {
       "slicer_id": "PrusaSlicer",
-      "application_version": "3.0.0-alpha13",
-      "filename": "prusa-slicer-3.0.0-alpha13.json",
+      "application_version": "3.0.0-alpha15",
+      "filename": "prusa-slicer-3.0.0-alpha15.json",
       "template_import": true,
       "legacy_import_slot": false
     }

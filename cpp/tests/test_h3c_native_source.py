@@ -171,7 +171,7 @@ class H3CNativeSourceTests(unittest.TestCase):
         return {
             "project_source": "fatcat_native",
             "slicer_id": "BambuStudio",
-            "application_version": "02.09.01.70",
+            "application_version": "02.09.02.62",
             "machine_uid": "bambu-lab:h3c",
             "nozzle_uid": f"nozzle:{diameter}mm",
             "build_plate_uid": "plate:textured-pei",
@@ -196,7 +196,7 @@ class H3CNativeSourceTests(unittest.TestCase):
                             ["Standard"] * 7 + ["TPU285", "Standard"])
                 self.assertEqual(project["default_nozzle_volume_type"], expected)
                 self.assertEqual(project["wall_loops"], "3")
-                process_variants = 2 if diameter in ("0.2", "0.8") else 3
+                process_variants = 2 if diameter == "0.2" else 3
                 self.assertEqual(project["outer_wall_speed"],
                                  ["47"] * process_variants)
 
@@ -223,7 +223,7 @@ class H3CNativeSourceTests(unittest.TestCase):
             "Bambu PLA Basic @BBL H3C", "Bambu TPU for AMS @BBL H3C"]
         project = fatcat.compose_project_settings(request)["project_settings"]
         self.assertEqual(project["filament_type"], ["PLA", "TPU-AMS"])
-        self.assertEqual(project["nozzle_temperature"], ["220", "220", "230", "230"])
+        self.assertEqual(project["nozzle_temperature"], ["220", "230", "230", "230"])
         self.assertEqual(project["filament_dev_ams_drying_ams_limitations"],
                          ["1", "0", "2", "3", "1", "2", "3"])
         self.assertEqual(project["filament_self_index"], ["1", "1", "2", "2"])
@@ -235,7 +235,7 @@ class H3CNativeSourceTests(unittest.TestCase):
         reordered = fatcat.compose_project_settings(project, request)["project_settings"]
         self.assertEqual(reordered["filament_dev_ams_drying_ams_limitations"],
                          ["1", "2", "3", "1", "0", "2", "3"])
-        self.assertEqual(reordered["nozzle_temperature"], ["230", "230", "220", "220"])
+        self.assertEqual(reordered["nozzle_temperature"], ["230", "230", "220", "230"])
 
     def test_merge_preserves_unequal_native_material_groups(self):
         projects = []
@@ -265,7 +265,7 @@ class H3CNativeSourceTests(unittest.TestCase):
                 merged = fatcat.compose_project_settings(projects[0], request)["project_settings"]
                 self.assertEqual(merged["filament_dev_ams_drying_ams_limitations"],
                                  ["1", "0", "2", "3", "1", "2", "3"])
-                self.assertEqual(merged["nozzle_temperature"], ["220", "220", "230", "230"])
+                self.assertEqual(merged["nozzle_temperature"], ["220", "230", "230", "230"])
                 self.assertEqual(merged["filament_self_index"], ["1", "1", "2", "2"])
                 self.assertEqual(merged["filament_idle_travel_cooling_enabled"], ["0", "1"])
 

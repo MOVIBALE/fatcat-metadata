@@ -326,6 +326,15 @@ MaterialLayout device_ranges(const json &project, const SourceDialect &source,
 
 }  // namespace
 
+std::optional<std::size_t> hotend_tool_capacity(const json &project) {
+    const auto mode = project.find("handle_hotend_as_extruder");
+    if (mode == project.end() || !(*mode == "1" || *mode == true || *mode == 1)) return {};
+    const auto counts = project.find("extruder_max_nozzle_count");
+    if (counts == project.end() || !counts->is_array() || counts->size() != 1) return {};
+    const auto count = native_index(counts->front());
+    return count && *count > 1 ? count : std::nullopt;
+}
+
 bool allows_uniform_short_variant(std::string_view key, const json &value) {
     return value == "nil" ||
            (key != "filament_retract_length_toolchange" && key != "filament_retract_restart_extra_toolchange");
@@ -350,10 +359,10 @@ SourceDialect TargetDialect::source(const json &project, const json &request) co
         result.slicer = application.slicer;
     }
     // A project format identifies a schema only within its producing slicer.
-    if (result.slicer == application.slicer && !saved_format.empty() && result.version == saved_format)
-        result.version = application.version;
-    else if (const auto release = known_native_release(result.slicer, result.version); !release.empty())
+    if (const auto release = known_native_release(result.slicer, result.version); !release.empty())
         result.version = std::string(release);
+    else if (result.slicer == application.slicer && !saved_format.empty() && result.version == saved_format)
+        result.version = application.version;
     return result;
 }
 
@@ -394,6 +403,11 @@ bool ProjectLayout::describes(const json &project, const json &request, const So
            project.contains("extruder_variant_list") || text_member(project, "from") == "project";
 }
 
+static bool uses_orca_variant_layout(const SourceDialect &source) {
+    return source.slicer == "OrcaSlicer" && (source.version == "2.5.1" || source.version == "2.5.3" ||
+                                           source.version == "02.08.01.55");
+}
+
 void normalize_native_slot_encodings(json &project, const SourceDialect &source, const MaterialContext &materials) {
     if (uses_native_vector_encodings(source)) {
         for (auto &[key, value] : project.items()) {
@@ -418,8 +432,8 @@ void normalize_native_slot_encodings(json &project, const SourceDialect &source,
         if (ids != project.end()) { count = length(*ids); break; }
     }
     if (!count) return;
-    const bool orca_251 = source.slicer == "OrcaSlicer" && source.version == "2.5.1";
-    if (orca_251) {
+    const bool orca_variants = uses_orca_variant_layout(source);
+    if (orca_variants) {
         normalize_orca_variant_tables(project, count);
         // PresetBundle::set_num_filaments keeps the first route and fills new slots.
         for (std::string_view key : {"filament_map", "filament_nozzle_map", "filament_volume_map"}) {
@@ -441,7 +455,7 @@ void normalize_native_slot_encodings(json &project, const SourceDialect &source,
     }
     // The native loader completes a truncated tail from the first load/unload pair.
     auto pairs = project.find("flush_volumes_vector");
-    if (orca_251 && pairs != project.end() && pairs->is_array() && pairs->size() == 8 &&
+    if (orca_variants && pairs != project.end() && pairs->is_array() && pairs->size() == 8 &&
         std::all_of(pairs->begin(), pairs->end(), [](const auto &v) { return v == "140" || v == 140; })) {
         // The CLI can serialize PrintConfig's four default pairs for any palette size.
         const auto fill = pairs->front();
@@ -581,7 +595,10 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
         }
     }
     const bool bbl = source.slicer == "BambuStudio";
-    const bool orca_251 = source.slicer == "OrcaSlicer" && source.version == "2.5.1";
+    const bool orca_variants = uses_orca_variant_layout(source);
+    // 2.4.2 CLI exports can serialize a single native option value for every
+    // filament, including when the owner table has one row per material.
+    const bool orca_242 = source.slicer == "OrcaSlicer" && source.version == "2.4.2";
     for (const auto &[key, value] : project.items()) {
         if (fields.count(key)) continue;
         auto n = length(value);
@@ -630,7 +647,7 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
                 if (entries != project.end())
                     fail("filament_dev_value_count", SlotDomain::directory, entries->size(), "device field has no width entry");
                 layout = device_ranges(project, source, key, count, n);
-            } else if (role == NativeSlotDomain::variant && (orca_251 || !widths.empty())) {
+            } else if (role == NativeSlotDomain::variant && (orca_variants || !widths.empty())) {
                 domain = SlotDomain::variant;
                 if (value.is_primitive() && !value.is_null()) continue; // Scalar preset options are shared.
                 const bool uniform_short = n == count && n > 0 && allows_uniform_short_variant(key, value.front()) &&
@@ -639,14 +656,14 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
                 // When every value agrees, the effective value of every row is known.
                 // Orca 2.5.1 normalize_filament_values_to_variants also accepts
                 // a distinct value per material, or a shared singleton.
-                if (orca_251 && n == 1) layout.slots.assign(count, {0, 1});
-                else if (uniform_short || (orca_251 && n == count)) layout = ranges_from(Widths(count, 1));
+                if ((orca_variants || orca_242) && n == 1) layout.slots.assign(count, {0, 1});
+                else if (uniform_short || (orca_variants && n == count)) layout = ranges_from(Widths(count, 1));
                 else if (!widths.empty() && n == std::accumulate(widths.begin(), widths.end(), std::size_t{0}))
                     layout = ranges_from(widths);
                 else fail(key, domain, n, "material variant values do not match the owner table");
             } else {
                 if (!value.is_array()) continue; // The native filament schema also contains scalar options.
-                if (orca_251 && key == "filament_nozzle_map") {
+                if (orca_variants && key == "filament_nozzle_map") {
                     for (const auto &entry : value) {
                         const auto index = native_index(entry);
                         if (!index || !orca_valid_route(project, key, *index))
@@ -654,7 +671,7 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
                     }
                 }
                 if (n == count) layout = ranges_from(Widths(count, 1));
-                else if (bbl && n == 1 && neutral_mixed_default(key, value.front()))
+                else if (n == 1 && (orca_242 || (bbl && neutral_mixed_default(key, value.front()))))
                     layout.slots.assign(count, {0, 1});
                 else fail(key, domain, n, "expected one material value per slot");
             }

@@ -6,6 +6,9 @@
 
 namespace fatcat::detail {
 
+// One extruder can address several independently heated tools in a changer.
+std::optional<std::size_t> hotend_tool_capacity(const nlohmann::json &project);
+
 enum class SlotDomain { material, variant, owner, device, directory, scoped, pairs, matrix, unresolved };
 
 [[noreturn]] void throw_slot_layout_error(const SourceDialect &source, std::size_t source_slots,

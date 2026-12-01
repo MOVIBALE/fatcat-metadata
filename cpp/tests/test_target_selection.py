@@ -7,8 +7,8 @@ from pathlib import Path
 
 import fatcat_metadata as fatcat
 TARGETS = (
-    ("BambuStudio", "02.09.01.70"),
-    ("OrcaSlicer", "2.4.2"),
+    ("BambuStudio", "02.09.02.62"),
+    ("OrcaSlicer", "2.5.3"),
 )
 
 
@@ -173,7 +173,7 @@ class TargetSelectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nozzle_diameter"):
             fatcat.compose_model_metadata({k: v for k, v in final.items() if k != "nozzle_diameter"},
                                           request)
-        for slicer, version in (TARGETS[1], ("PrusaSlicer", "3.0.0-alpha13")):
+        for slicer, version in (TARGETS[1], ("PrusaSlicer", "3.0.0-alpha15")):
             with self.subTest(slicer=slicer), self.assertRaisesRegex(ValueError, "filament_maps"):
                 fatcat.compose_model_metadata(final, {**request, "slicer_id": slicer,
                                                       "application_version": version})
@@ -188,7 +188,7 @@ class TargetSelectionTests(unittest.TestCase):
                 request["material_uid"] = "material:pla"
                 result = json.loads(fatcat.compose_project_settings(json.dumps(original), json.dumps(request)))
                 final = json.loads(result["project_settings_json"])
-                filename = "orca-slicer-2.4.2.json" if slicer == "OrcaSlicer" else "bambu-studio-02.09.01.70.json"
+                filename = "orca-slicer-2.5.3.json" if slicer == "OrcaSlicer" else "bambu-studio-02.09.02.62.json"
                 target_path = Path(fatcat.__file__).parent / "fatcat_metadata_data/translations/targets" / filename
                 target = json.loads(target_path.read_text(encoding="utf-8"))
                 material = target["material_bindings"][0]
@@ -226,7 +226,7 @@ class TargetSelectionTests(unittest.TestCase):
                 self.assertEqual(patched["wipe_tower_x"], ["20"])
 
     def test_orca_rectangular_tower_uses_the_native_wall_setting(self):
-        request = project_request("OrcaSlicer", "2.4.2")
+        request = project_request("OrcaSlicer", "2.5.3")
         template = {**project(), "wipe_tower_wall_type": "rib", "prime_volume": "45"}
         result = json.loads(fatcat.compose_project_settings(json.dumps(template), json.dumps(request)))
         selector = {key: request[key] for key in ("slicer_id", "application_version")}
@@ -260,9 +260,9 @@ class TargetSelectionTests(unittest.TestCase):
                     .findall("header/header_item")
                 }
                 if slicer == "OrcaSlicer":
-                    self.assertEqual(root["Application"], "BambuStudio-02.06.00.51")
+                    self.assertEqual(root["Application"], "BambuStudio-02.08.01.55")
                     self.assertEqual(root["OrcaSlicer"], version)
-                    self.assertEqual(headers["X-BBL-Client-Version"], "02.06.00.51")
+                    self.assertEqual(headers["X-BBL-Client-Version"], "02.08.01.55")
                     self.assertEqual(headers["OrcaSlicer-Version"], version)
                 else:
                     self.assertEqual(root["Application"], "BambuStudio-" + version)
@@ -277,8 +277,8 @@ class TargetSelectionTests(unittest.TestCase):
 
     def test_missing_unknown_and_wrong_version_targets_do_not_choose_bambu(self):
         for composer, request in (
-            (fatcat.compose_project_settings, project_request("BambuStudio", "02.09.01.70")),
-            (fatcat.compose_model_metadata, model_request("BambuStudio", "02.09.01.70")),
+            (fatcat.compose_project_settings, project_request("BambuStudio", "02.09.02.62")),
+            (fatcat.compose_model_metadata, model_request("BambuStudio", "02.09.02.62")),
         ):
             for change in ({"slicer_id": "Unknown"}, {"application_version": "0.0"}):
                 invalid = {**request, **change}

@@ -463,6 +463,7 @@ json compose_material_settings(const std::vector<json> &profiles,
             const bool matches_declared_width = target_field != target_material_fields.end() &&
                 group_width == target_field->second.group_size;
             if (group_width > 1 && !flush_pair && !declared_group && !on_variant_axis &&
+                role != detail::NativeSlotDomain::device &&
                 !matches_declared_width) {
                 // A cross-slicer preset may repeat an ordinary per-slot option
                 // for each of its variants. Only equal rows have a single value.
@@ -557,8 +558,7 @@ using detail::material_supports_plate;
 using detail::native_profile_material_type;
 using detail::native_type_matches_request;
 
-json offered_build_plates(const json &canonical, const json &target,
-                          const std::string &machine_uid);
+json offered_build_plates(const json &canonical, const json &binding, const json &target);
 json material_choices(const json &source, const json &target, const json &plates,
                       const json &selected_plate, NativeProfileCatalog &catalog,
                       const std::string &machine_name);
@@ -634,7 +634,7 @@ std::string source_process_name(const json &request, const json &source,
     return default_name;
 }
 
-void require_target_machine_binding(const json &canonical, const json &target,
+const json &require_target_machine_binding(const json &canonical, const json &target,
                                     const std::string &slicer_id,
                                     const std::string &application_version,
                                     const std::string &machine_uid,
@@ -660,7 +660,6 @@ void require_target_machine_binding(const json &canonical, const json &target,
         invalid("no FatCat canonical machine/nozzle identity for " + selection);
     }
 
-    bool has_exact_target_binding = false;
     const auto bindings = target.find("machine_bindings");
     if (bindings != target.end() && bindings->is_array()) {
         for (const auto &binding : *bindings) {
@@ -669,15 +668,12 @@ void require_target_machine_binding(const json &canonical, const json &target,
                 binding.value("nozzle_uid", std::string()) == nozzle_uid &&
                 binding.value("source_profile_name", std::string()) ==
                     source_machine_profile_name) {
-                has_exact_target_binding = true;
-                break;
+                return binding;
             }
         }
     }
-    if (!has_exact_target_binding) {
-        invalid("no FatCat target machine binding for " + selection +
-                " (native profile '" + source_machine_profile_name + "')");
-    }
+    invalid("no FatCat target machine binding for " + selection +
+            " (native profile '" + source_machine_profile_name + "')");
 }
 
 void resolve_source_group_sizes(detail::MaterialContext &materials, const json &project, const json &request,
@@ -737,7 +733,7 @@ json compose_builtin_project(const json &input_request, const json &canonical,
     const json &source = *matches.front();
     const std::string source_machine_profile_name = required_string(
         source, "source_machine_profile_name", "built-in native source");
-    require_target_machine_binding(canonical, target, slicer_id, application_version,
+    const auto &binding = require_target_machine_binding(canonical, target, slicer_id, application_version,
                                    machine_uid, nozzle_uid,
                                    source_machine_profile_name);
     const auto &availability = source.at("availability");
@@ -791,7 +787,7 @@ json compose_builtin_project(const json &input_request, const json &canonical,
     if (compatibility) merge_profile_settings(plate_project, process);
     merge_profile_settings(plate_project, machine, true);
     if (!compatibility) merge_profile_settings(plate_project, process);
-    const auto plates = offered_build_plates(canonical, target, machine_uid);
+    const auto plates = offered_build_plates(canonical, binding, target);
     if (!input_request.contains("build_plate_uid") && !plate_project.contains("curr_bed_type") &&
         plates.size() == 1) {
         plate_project["curr_bed_type"] = plates.front().at("name");
@@ -801,7 +797,13 @@ json compose_builtin_project(const json &input_request, const json &canonical,
             defaults->contains("curr_bed_type")) {
         plate_project["curr_bed_type"] = defaults->at("curr_bed_type");
     }
+    if (!plate_project.contains("curr_bed_type") && machine.contains("default_bed_type")) {
+        const auto &name = machine.at("default_bed_type");
+        if (std::any_of(plates.begin(), plates.end(), [&](const json &p) { return p.at("name") == name; }))
+            plate_project["curr_bed_type"] = name;
+    }
     const json plate = detail::resolve_source_plate(plate_project, input_request, target);
+    plate_project["curr_bed_type"] = plate.at("project_value");
 
     std::vector<std::string> material_names;
     std::vector<json> material_profiles;
@@ -828,6 +830,13 @@ json compose_builtin_project(const json &input_request, const json &canonical,
             retained_materials = true;
             selection = std::move(retained_selection);
         }
+    }
+    const auto tool_capacity = detail::hotend_tool_capacity(machine);
+    if (tool_capacity && materials.size() > *tool_capacity) {
+        selection["ready"] = false;
+        selection["issues"].push_back({{"code", "tool_capacity_exceeded"},
+            {"message", "Selected " + std::to_string(materials.size()) + " material slots for " +
+                std::to_string(*tool_capacity) + " physical tools"}});
     }
     json material_settings = json::object();
     if (selection.at("ready").get<bool>() && retained_materials) {
@@ -872,6 +881,27 @@ json compose_builtin_project(const json &input_request, const json &canonical,
 
     json project = std::move(plate_project);
     project.update(material_settings);
+    if (tool_capacity) {
+        // Bambu's offline slicer requires a count and a volume type for every
+        // tool. The hardware preset declares either one common type or a list
+        // of slot defaults. nozzle_volume is a separate numeric parameter.
+        const auto &types = machine.at("default_nozzle_volume_type");
+        if (!types.is_array() || (types.size() != 1 && types.size() != *tool_capacity))
+            invalid("native nozzle volume defaults do not match tool capacity");
+        project["extruder_nozzle_count"] = machine.at("extruder_max_nozzle_count");
+        project["extruder_nozzle_volume_type"] = types.size() == 1 ?
+            json(json::array_t(*tool_capacity, types.front())) : types;
+        project["extruder_nozzle_diameter"] = json::array_t(*tool_capacity, machine.at("nozzle_diameter").front());
+        std::map<std::string, std::size_t> installed;
+        for (const auto &type : project.at("extruder_nozzle_volume_type"))
+            ++installed[type.get<std::string>()];
+        std::string stats;
+        for (const auto &[type, count] : installed) {
+            if (!stats.empty()) stats += '|';
+            stats += type + "#" + std::to_string(count);
+        }
+        project["extruder_nozzle_stats"] = json::array({stats});
+    }
 
     for (const auto *key : {"printer_model", "nozzle_diameter"}) {
         if (!machine.contains(key) || !project.contains(key) ||
@@ -888,31 +918,12 @@ json compose_builtin_project(const json &input_request, const json &canonical,
     project["filament_settings_id"] = material_names;
     project["default_print_profile"] = process_name;
     project["default_filament_profile"] = material_names;
+    if (!compatibility && defaults != target.end())
+        detail::complete_native_flush_defaults(project, *defaults, materials.size());
     project["print_compatible_printers"] = json::array({source.at("source_machine_profile_name")});
     for (const auto *key : {"type", "instantiation", "inherits", "include", "setting_id",
                             "compatible_printers", "compatible_prints"}) {
         project.erase(key);
-    }
-
-    // This target-version value mirrors QIDIStudio 02.07.02.60's compiled
-    // PrintConfig default (curr_bed_type=btPC, which maps to Cool Plate) and
-    // applies across that version's machine/nozzle bindings. Apply it only to
-    // built-in native sources that omitted the active plate; explicit source
-    // values remain authoritative and request plate UIDs are resolved later.
-    const auto native_project_defaults = target.find("native_project_defaults");
-    if (native_project_defaults != target.end()) {
-        if (!native_project_defaults->is_object()) {
-            invalid("target-version native project defaults must be an object");
-        }
-        const auto default_plate = native_project_defaults->find("curr_bed_type");
-        if (default_plate != native_project_defaults->end()) {
-            if (!default_plate->is_string() || default_plate->get<std::string>().empty()) {
-                invalid("target-version native project default curr_bed_type must be non-empty text");
-            }
-            if (!project.contains("curr_bed_type")) {
-                project["curr_bed_type"] = *default_plate;
-            }
-        }
     }
 
     project = json::parse(assemble_project_template(project.dump(), std::nullopt, "{}"));
@@ -937,6 +948,10 @@ json compose_builtin_project(const json &input_request, const json &canonical,
         invalid("built-in native sources require hardware_mode='preserve_source'");
     }
     request["hardware_mode"] = "preserve_source";
+    if (slicer_id == "OrcaSlicer" && !compatibility) {
+        request["source_slicer"] = slicer_id;
+        request["source_version"] = application_version;
+    }
     if (request.contains("material_mode") && request.at("material_mode") != "preserve_template") {
         invalid("built-in native sources require material_mode='preserve_template'");
     }
@@ -961,17 +976,17 @@ json compose_builtin_project(const json &input_request, const json &canonical,
     return composed;
 }
 
-json offered_build_plates(const json &canonical, const json &target,
-                           const std::string &machine_uid) {
+json offered_build_plates(const json &canonical, const json &binding, const json &target) {
     json plates = json::array();
-    for (const auto &machine : canonical.at("machines")) {
-        if (machine.at("machine_uid") != machine_uid) continue;
-        const auto &supported = machine.at("supported_build_plate_uids");
-        for (const auto &plate : target.at("build_plate_bindings")) {
-            if (std::find(supported.begin(), supported.end(), plate.at("build_plate_uid")) != supported.end()) {
-                plates.push_back({{"build_plate_uid", plate.at("build_plate_uid")},
-                                  {"name", plate.at("project_value")}});
-            }
+    const auto &machines = canonical.at("machines");
+    const auto machine = std::find_if(machines.begin(), machines.end(), [&](const json &m) {
+        return m.at("machine_uid") == binding.at("machine_uid");
+    });
+    const auto &supported = binding.contains("supported_build_plate_uids") ?
+        binding.at("supported_build_plate_uids") : machine->at("supported_build_plate_uids");
+    for (const auto &plate : target.at("build_plate_bindings")) {
+        if (std::find(supported.begin(), supported.end(), plate.at("build_plate_uid")) != supported.end()) {
+            plates.push_back({{"build_plate_uid", plate.at("build_plate_uid")}, {"name", plate.at("project_value")}});
         }
     }
     return plates;
@@ -1198,10 +1213,10 @@ std::string native_project_options(std::string_view request_json,
         if (matches.size() != 1) invalid("no unique native source for requested machine/nozzle");
         const auto &source = *matches.front();
         const auto machine_name = required_string(source, "source_machine_profile_name", "native source");
-        require_target_machine_binding(canonical, target, slicer, version, machine_uid,
+        const auto &binding = require_target_machine_binding(canonical, target, slicer, version, machine_uid,
                                        nozzle_uid, machine_name);
 
-        auto plates = offered_build_plates(canonical, target, machine_uid);
+        auto plates = offered_build_plates(canonical, binding, target);
         json selected_plate;
         if (request.contains("build_plate_uid")) {
             const auto uid = required_string(request, "build_plate_uid", "options request");

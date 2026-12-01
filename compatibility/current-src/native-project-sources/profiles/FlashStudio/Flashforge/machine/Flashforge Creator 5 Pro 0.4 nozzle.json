@@ -96,7 +96,7 @@
         "0",
         "0"
     ],
-    "machine_end_gcode": ";end_gcode\nG1 X150 Y150 E-1.2 F12000",
+    "machine_end_gcode": ";end_gcode\nG1 E-1 F2400\n{if print_sequence == \"by object\"}\nSET_VELOCITY_LIMIT ACCEL=10000\nG17\nG2 Z{layer_z+0.4} I-.731 J-1.673 P1 E-1 F30000\nG1 Z{max_layer_z+0.4} F600\n{else}\nG1 X200 Y135 E-2 F30000\n{endif}\n",
     "machine_load_filament_time": "0",
     "machine_max_acceleration_e": [
         "5000",

@@ -1093,10 +1093,55 @@
       "machine_uid": "bambu-lab:h3c",
       "manufacturer": "Bambu Lab",
       "model": "H3C",
-      "physical_tool_count": 1,
+      "physical_tool_count": 9,
       "supported_build_plate_uids": [
         "plate:engineering",
         "plate:supertack",
+        "plate:textured-pei"
+      ],
+      "supported_nozzle_uids": [
+        "nozzle:0.2mm",
+        "nozzle:0.4mm",
+        "nozzle:0.6mm",
+        "nozzle:0.8mm"
+      ]
+    },
+    {
+      "build_volume_mm": {
+        "x": "256",
+        "y": "256",
+        "z": "260"
+      },
+      "display_name": "Bambu Lab P3C",
+      "machine_uid": "bambu-lab:p3c",
+      "manufacturer": "Bambu Lab",
+      "model": "P3C",
+      "physical_tool_count": 7,
+      "supported_build_plate_uids": [
+        "plate:engineering",
+        "plate:supertack",
+        "plate:textured-pei"
+      ],
+      "supported_nozzle_uids": [
+        "nozzle:0.2mm",
+        "nozzle:0.4mm",
+        "nozzle:0.6mm",
+        "nozzle:0.8mm"
+      ]
+    },
+    {
+      "build_volume_mm": {
+        "x": "180",
+        "y": "180",
+        "z": "180"
+      },
+      "display_name": "QIDI X-Smart 5",
+      "machine_uid": "qidi:x-smart-5",
+      "manufacturer": "QIDI",
+      "model": "X-Smart 5",
+      "physical_tool_count": 1,
+      "supported_build_plate_uids": [
+        "plate:cool",
         "plate:textured-pei"
       ],
       "supported_nozzle_uids": [

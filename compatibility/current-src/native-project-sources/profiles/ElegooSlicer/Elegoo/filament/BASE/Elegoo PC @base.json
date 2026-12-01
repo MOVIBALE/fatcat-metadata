@@ -6,7 +6,7 @@
 	"filament_id": "EPCB00",
 	"instantiation": "false",
 	"filament_density": [
-		"1.25"
+		"1.2"
 	],
 	"filament_max_volumetric_speed": [
 		"16"
@@ -16,5 +16,41 @@
 	],
 	"filament_start_gcode": [
 		"; filament start gcode\n"
+	],
+	"eng_plate_temp": [
+		"0"
+	],
+	"eng_plate_temp_initial_layer": [
+		"0"
+	],
+	"hot_plate_temp": [
+		"0"
+	],
+	"hot_plate_temp_initial_layer": [
+		"0"
+	],
+	"textured_plate_temp": [
+		"0"
+	],
+	"textured_plate_temp_initial_layer": [
+		"0"
+	],
+	"cool_plate_temp": [
+		"0"
+	],
+	"cool_plate_temp_initial_layer": [
+		"0"
+	],
+	"supertack_plate_temp": [
+		"0"
+	],
+	"supertack_plate_temp_initial_layer": [
+		"0"
+	],
+	"textured_cool_plate_temp": [
+		"0"
+	],
+	"textured_cool_plate_temp_initial_layer": [
+		"0"
 	]
 }

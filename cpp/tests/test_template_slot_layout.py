@@ -7,7 +7,7 @@ import unittest
 import fatcat_metadata as fatcat
 
 
-TARGET_VERSION = "02.09.01.70"
+TARGET_VERSION = "02.09.02.62"
 P2S_VERSION = "02.08.02.61"
 H2C_VERSION = "02.09.02.62"
 VARIANTS = ["Direct Drive Standard", "Direct Drive High Flow", "Direct Drive E3D High Flow"]
@@ -532,7 +532,7 @@ class Orca251SlotLayoutTests(unittest.TestCase):
 
     def request(self, slots, mode="compact", hardware="preserve_source"):
         return {**selection(self.project, slots, mode, hardware),
-                "slicer_id": "OrcaSlicer", "application_version": "2.4.2", "source_slicer": "OrcaSlicer",
+                "slicer_id": "OrcaSlicer", "application_version": "2.5.3", "source_slicer": "OrcaSlicer", "source_version": "2.5.1",
                 "build_plate_uid": "plate:supertack", "process_settings": {"wall_loops": 4}}
 
     def test_nine_slot_projection_and_process_override(self):
@@ -592,7 +592,7 @@ class Orca251SlotLayoutTests(unittest.TestCase):
         # Flash's routing step assigns one variant to each slot after the Orca
         # template has projected two values per slot. Both input axes are valid.
         request = {**self.request(list(range(7))), "slicer_id": "FlashStudio",
-                   "application_version": "1.7.19", "source_slicer": "OrcaSlicer",
+                   "application_version": "1.7.23", "source_slicer": "OrcaSlicer",
                    "source_version": "2.5.1", "preserve_source_material_settings": False}
         request.pop("build_plate_uid")
         with self.assertRaises(fatcat.ProjectValidationError) as raised:
@@ -638,7 +638,7 @@ class Orca251SlotLayoutTests(unittest.TestCase):
     def test_ownerless_saved_format_requires_one_matrix_plane_per_nozzle(self):
         project = {"version": "02.08.01.55", "nozzle_diameter": ["0.4", "0.4"],
                    "filament_settings_id": ["Material A", "Material B"], MATRIX: ["0", "90", "100", "0"]}
-        target = json.dumps({"slicer_id": "OrcaSlicer", "application_version": "2.4.2"})
+        target = json.dumps({"slicer_id": "OrcaSlicer", "application_version": "2.5.3"})
         with self.assertRaises(fatcat.ProjectValidationError) as raised:
             fatcat.read_project_layout(json.dumps(project), target)
         self.assertEqual((raised.exception.detail["field"], raised.exception.detail["source_slicer"],
@@ -646,7 +646,7 @@ class Orca251SlotLayoutTests(unittest.TestCase):
 
 
 class OrcaSavedFormatTests(unittest.TestCase):
-    target = {"slicer_id": "OrcaSlicer", "application_version": "2.4.2"}
+    target = {"slicer_id": "OrcaSlicer", "application_version": "2.5.3"}
     xml = '<model><metadata name="Application">OrcaSlicer-2.4.2</metadata></model>'
     speeds = "filament_adaptive_volumetric_speed"
 
@@ -701,7 +701,7 @@ class OrcaSavedFormatTests(unittest.TestCase):
         # This option is present in Orca's bundled BBL presets. Orca keeps it
         # opaque, while Bambu's target contract declares material variant groups.
         project = {**self.project, "filament_pre_cooling_temperature": ["170", "175", "180", "185"]}
-        for slicer, version in (("FlashStudio", "1.7.19"), ("BambuStudio", TARGET_VERSION)):
+        for slicer, version in (("FlashStudio", "1.7.23"), ("BambuStudio", TARGET_VERSION)):
             selector = {"slicer_id": slicer, "application_version": version}
             for xml, hints in ((None, {"source_slicer": "OrcaSlicer"}), (self.xml, {})):
                 with self.subTest(target=slicer, xml=bool(xml)):
@@ -755,7 +755,7 @@ class OrcaSavedFormatTests(unittest.TestCase):
 
 class NativeSlotEncodingTests(unittest.TestCase):
     orca = {"source_slicer": "OrcaSlicer", "source_version": "2.5.1"}
-    target = {"slicer_id": "OrcaSlicer", "application_version": "2.4.2"}
+    target = {"slicer_id": "OrcaSlicer", "application_version": "2.5.3"}
     base = {"version": "02.08.01.55", "filament_settings_id": ["A", "B"],
             "filament_type": ["PLA", "PLA"], "filament_diameter": ["1.75", "1.75"],
             "filament_colour": ["#112233", "#445566"], "filament_multi_colour": ["#112233", "#445566"],
@@ -1150,6 +1150,16 @@ class NativeSlotEncodingTests(unittest.TestCase):
         with self.assertRaises(fatcat.ProjectValidationError) as raised:
             self.compose({**source, key: source[key] + ["extra"]}, **self.orca)
         self.assertEqual(raised.exception.detail["field"], key)
+
+    def test_orca_242_saved_singletons_follow_reordered_materials(self):
+        source = {**self.base, "version": "02.06.00.51", OWNERS: ["1", "2"],
+                  VARIANT_NAMES: [VARIANTS[0]] * 2, "activate_air_filtration_during_print": ["1"],
+                  "nozzle_temperature": ["220", "255"]}
+        for slots in ((1, 0), (1,)):
+            with self.subTest(slots=slots):
+                out = self.compose(source, slots, source_slicer="OrcaSlicer", source_version="2.4.2")
+                self.assertEqual(out["activate_air_filtration_during_print"], ["1"] * len(slots))
+                self.assertEqual(out["nozzle_temperature"], [source["nozzle_temperature"][s] for s in slots])
 
     def test_legacy_combined_differences_are_scoped_before_recolour(self):
         source = {**self.base, **self.variants, "version": "02.06.00.51",

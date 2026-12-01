@@ -8,8 +8,8 @@
     "unresolved": []
   },
   "profiles": {
-    "file_count": 41,
-    "sha256": "e67b8405e21d2b7e62b75b4a9ad52960b93814278a2b51b67cdc2dd69ab99b45"
+    "file_count": 207,
+    "sha256": "7ade8b968eb30720321be277abd422b5bf8fba78d6c3b4da895bd2b7bdf11277"
   },
   "schema_version": 1,
   "slicer_id": "ElegooSlicer",
@@ -175,7 +175,7 @@
     "filament_deretraction_speed": {"profile_groups": ["filament"]},
     "filament_diameter": {"definitions": [{"native_type": "coFloats", "line": 2614}], "native_export_shape": "array", "profile_groups": ["filament"]},
     "filament_end_gcode": {"definitions": [{"native_type": "coStrings", "line": 2054}], "native_export_shape": "array", "profile_groups": ["filament"]},
-    "filament_extruder_variant": {"definitions": [{"native_type": "coStrings", "line": 5438}], "native_export_shape": "array"},
+    "filament_extruder_variant": {"definitions": [{"native_type": "coStrings", "line": 5438}], "native_export_shape": "array", "profile_groups": ["filament"]},
     "filament_flow_ratio": {"definitions": [{"native_type": "coFloats", "line": 2323}], "native_export_shape": "array", "profile_groups": ["filament"]},
     "filament_flush_temp": {"definitions": [{"native_type": "coInts", "line": 2538}], "native_export_shape": "array"},
     "filament_flush_volumetric_speed": {"definitions": [{"native_type": "coFloats", "line": 2548}], "native_export_shape": "array"},
@@ -568,8 +568,8 @@
     "staggered_inner_seams": {"definitions": [{"native_type": "coBool", "line": 5521}], "native_export_shape": "scalar", "profile_groups": ["process"]},
     "standby_temperature_delta": {"definitions": [{"native_type": "coInt", "line": 5909}], "native_export_shape": "scalar", "profile_groups": ["process"]},
     "start_end_points": {"definitions": [{"native_type": "coPoints", "line": 4958}], "native_export_shape": "array"},
-    "supertack_plate_temp": {"definitions": [{"native_type": "coInts", "line": 969}], "native_export_shape": "array"},
-    "supertack_plate_temp_initial_layer": {"definitions": [{"native_type": "coInts", "line": 1029}], "native_export_shape": "array"},
+    "supertack_plate_temp": {"definitions": [{"native_type": "coInts", "line": 969}], "native_export_shape": "array", "profile_groups": ["filament"]},
+    "supertack_plate_temp_initial_layer": {"definitions": [{"native_type": "coInts", "line": 1029}], "native_export_shape": "array", "profile_groups": ["filament"]},
     "support_air_filtration": {"definitions": [{"native_type": "coBool", "line": 3907}], "native_export_shape": "scalar", "profile_groups": ["machine"]},
     "support_angle": {"definitions": [{"native_type": "coFloat", "line": 6113}], "native_export_shape": "scalar"},
     "support_base_pattern": {"definitions": [{"native_type": "coEnum", "line": 6297}], "native_export_shape": "scalar", "profile_groups": ["process"]},
@@ -614,8 +614,8 @@
     "symmetric_infill_y_axis": {"definitions": [{"native_type": "coBool", "line": 4094}], "native_export_shape": "scalar"},
     "temperature_vitrification": {"definitions": [{"native_type": "coInts", "line": 2926}], "native_export_shape": "array", "profile_groups": ["filament"]},
     "template_custom_gcode": {"definitions": [{"native_type": "coString", "line": 4473}], "native_export_shape": "scalar"},
-    "textured_cool_plate_temp": {"definitions": [{"native_type": "coInts", "line": 989}], "native_export_shape": "array"},
-    "textured_cool_plate_temp_initial_layer": {"definitions": [{"native_type": "coInts", "line": 1049}], "native_export_shape": "array"},
+    "textured_cool_plate_temp": {"definitions": [{"native_type": "coInts", "line": 989}], "native_export_shape": "array", "profile_groups": ["filament"]},
+    "textured_cool_plate_temp_initial_layer": {"definitions": [{"native_type": "coInts", "line": 1049}], "native_export_shape": "array", "profile_groups": ["filament"]},
     "textured_plate_temp": {"definitions": [{"native_type": "coInts", "line": 1019}], "native_export_shape": "array", "profile_groups": ["filament"]},
     "textured_plate_temp_initial_layer": {"definitions": [{"native_type": "coInts", "line": 1078}], "native_export_shape": "array", "profile_groups": ["filament"]},
     "thick_bridges": {"definitions": [{"native_type": "coBool", "line": 1949}], "native_export_shape": "scalar"},

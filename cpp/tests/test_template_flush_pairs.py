@@ -12,7 +12,7 @@ class TemplateFlushPairTests(unittest.TestCase):
         cls.request = {
             "project_source": "fatcat_native",
             "slicer_id": "BambuStudio",
-            "application_version": "02.09.01.70",
+            "application_version": "02.09.02.62",
             "machine_uid": "bambu-lab:h2c",
             "nozzle_uid": "nozzle:0.4mm",
             "build_plate_uid": "plate:textured-pei",

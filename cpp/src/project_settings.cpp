@@ -955,6 +955,10 @@ json effective_summary(const json &project, const std::string &material_mode,
 
 json metadata_result(const json &project, const json &dialect,
                      const json &plate, json wipe_tower_dialect, json summary) {
+    if (const auto capacity = detail::hotend_tool_capacity(project);
+        capacity && project.at("filament_settings_id").size() > *capacity) {
+        invalid("selected material slots exceed the " + std::to_string(*capacity) + " physical tools");
+    }
     json defaults = {
         {"plate_value", required_string(plate, "plate_value", "build plate")},
         {"sidecar_bed_value", required_string(plate, "sidecar_value", "build plate")},

@@ -167,6 +167,78 @@
       "printable_height": "300",
       "printer_variant": "0.4",
       "default_print_profile": "0.20mm Standard @X-Plus 5"
+    },
+    {
+      "machine_uid": "qidi:x-smart-5",
+      "nozzle_uid": "nozzle:0.2mm",
+      "source_profile_name": "X-Smart 5 0.2 nozzle",
+      "printer_model": "X-Smart 5",
+      "nozzle_diameter": [
+        "0.2"
+      ],
+      "printable_area": [
+        "0x0",
+        "180x0",
+        "180x180",
+        "0x180"
+      ],
+      "printable_height": "180",
+      "printer_variant": "0.2",
+      "default_print_profile": "0.10mm Standard @X-Smart 5 0.2 nozzle"
+    },
+    {
+      "machine_uid": "qidi:x-smart-5",
+      "nozzle_uid": "nozzle:0.4mm",
+      "source_profile_name": "X-Smart 5 0.4 nozzle",
+      "printer_model": "X-Smart 5",
+      "nozzle_diameter": [
+        "0.4"
+      ],
+      "printable_area": [
+        "0x0",
+        "180x0",
+        "180x180",
+        "0x180"
+      ],
+      "printable_height": "180",
+      "printer_variant": "0.4",
+      "default_print_profile": "0.20mm Standard @X-Smart 5"
+    },
+    {
+      "machine_uid": "qidi:x-smart-5",
+      "nozzle_uid": "nozzle:0.6mm",
+      "source_profile_name": "X-Smart 5 0.6 nozzle",
+      "printer_model": "X-Smart 5",
+      "nozzle_diameter": [
+        "0.6"
+      ],
+      "printable_area": [
+        "0x0",
+        "180x0",
+        "180x180",
+        "0x180"
+      ],
+      "printable_height": "180",
+      "printer_variant": "0.6",
+      "default_print_profile": "0.30mm Standard @X-Smart 5 0.6 nozzle"
+    },
+    {
+      "machine_uid": "qidi:x-smart-5",
+      "nozzle_uid": "nozzle:0.8mm",
+      "source_profile_name": "X-Smart 5 0.8 nozzle",
+      "printer_model": "X-Smart 5",
+      "nozzle_diameter": [
+        "0.8"
+      ],
+      "printable_area": [
+        "0x0",
+        "180x0",
+        "180x180",
+        "0x180"
+      ],
+      "printable_height": "180",
+      "printer_variant": "0.8",
+      "default_print_profile": "0.40mm Standard @X-Smart 5 0.8 nozzle"
     }
   ],
   "material_bindings": [
@@ -368,7 +440,15 @@
             "flush_volumes_matrix"
           ]
         }
-      ]
+      ],
+      "native_schema_defaults": {
+        "source": "Official macOS 02.07.02.73 --export-settings; see process_settings_contract.source for export hash",
+        "values": {
+          "filament_is_support": [
+            "0"
+          ]
+        }
+      }
     },
     "metadata_components": {
       "required_model_fields": {
@@ -510,7 +590,7 @@
     "application_metadata": "QIDIStudio-02.07.02.73",
     "application_version": "02.07.02.73",
     "client_header_version": "02.07.02.73",
-    "compat_pack_revision": "2026.11.06",
+    "compat_pack_revision": "2026.12.02",
     "dialect_revision": "qidi-studio/02.07.02.73/rev4",
     "saved_project_format_version": "02.07.02.73",
     "slicer_id": "QIDIStudio",

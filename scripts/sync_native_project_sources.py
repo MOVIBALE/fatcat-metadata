@@ -190,12 +190,12 @@ class ProfileCatalog:
     def resolve_reference(self, category: str, path: str, name: str) -> str | None:
         if not isinstance(name, str) or not name:
             return None
-        # Slicer include and inheritance references are local preset names.
-        if len(_safe_relative(name)) != 1:
-            return None
-        sibling = (PurePosixPath(path).parent / f"{name}.json").as_posix()
-        if sibling in self.documents:
-            return sibling
+        # A display name like "Support For PLA/PETG" is a manifest identity.
+        # Only a single filename component can participate in sibling lookup.
+        if "/" not in name and name not in {".", ".."}:
+            sibling = (PurePosixPath(path).parent / f"{name}.json").as_posix()
+            if sibling in self.documents:
+                return sibling
         scope = self._scope(path, category)
         matches = self.categories[category]["stem"].get(name, [])
         if not matches:
@@ -326,6 +326,10 @@ def _source_entry(catalog: ProfileCatalog, row: dict[str, Any], target: dict[str
         if key not in {"machine_display_name", "supported_build_plate_uids"}
     }
     entry["application_version"] = target["target_contract"]["application_version"]
+    if resources := row.get("model_resources"):
+        source_paths.update(resources)
+        entry["model_resources"] = [str(PurePosixPath("profiles", row["slicer_id"], path))
+                                    for path in resources]
     machine_path = _select_machine(catalog, row["source_machine_profile_name"])
     if machine_path is None:
         entry["availability"] = {
@@ -643,6 +647,10 @@ def sync(application_roots: dict[str, Path], *, dry_run: bool = False,
     rows = source_map.get("machine_profiles")
     if source_map.get("schema_version") != 1 or not isinstance(rows, list):
         raise ValueError("native source map has an unsupported schema")
+    for row in rows:
+        resources = source_map.get("model_resources", {}).get(row["slicer_id"], {}).get(row["machine_uid"])
+        if resources:
+            row["model_resources"] = resources
     required = sorted({row.get("slicer_id") for row in rows if isinstance(row, dict)})
     if slicers is not None:
         unknown = slicers - set(required)

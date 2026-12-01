@@ -5,6 +5,9 @@
 	"from": "system",
 	"setting_id": "EPLAMARBLEECC2",
 	"instantiation": "true",
+	"filament_density": [
+		"1.23"
+	],
 	"fan_min_speed": [
 		"80"
 	],
@@ -37,5 +40,23 @@
 		"Elegoo Centauri Carbon 2 0.4 nozzle",
 		"Elegoo Centauri Carbon 2 0.6 nozzle",
 		"Elegoo Centauri Carbon 2 0.8 nozzle"
+	],
+	"eng_plate_temp": [
+		"55"
+	],
+	"eng_plate_temp_initial_layer": [
+		"55"
+	],
+	"hot_plate_temp": [
+		"55"
+	],
+	"hot_plate_temp_initial_layer": [
+		"55"
+	],
+	"textured_plate_temp": [
+		"55"
+	],
+	"textured_plate_temp_initial_layer": [
+		"55"
 	]
 }

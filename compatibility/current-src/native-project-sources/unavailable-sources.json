@@ -1,13 +1,4 @@
 {
   "schema_version": 1,
-  "sources": [
-    {
-      "slicer_id": "OrcaSlicer",
-      "application_version": "2.4.2",
-      "machine_uid": "snapmaker:u1",
-      "nozzle_uid": "nozzle:0.4mm",
-      "source_machine_profile_name": "Snapmaker U1 (0.4 nozzle)",
-      "reason": "process: no unique exact native preset file"
-    }
-  ]
+  "sources": []
 }

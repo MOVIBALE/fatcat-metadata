@@ -64,7 +64,7 @@ void check_source_versions() {
     const auto &dialect = materials.target();
     const json project = {{"version", "02.06.00.51"}};
     require(dialect.source(project, {}).version == "2.4.2", "Orca saved format must resolve without hints");
-    require(dialect.source(project, {{"source_slicer", "FlashStudio"}}).version == "1.7.19",
+    require(dialect.source(project, {{"source_slicer", "FlashStudio"}}).version == "1.7.23",
             "a foreign source uses its own registration for the same saved format");
     require(dialect.source(project, {{"source_version", "2.2.4"}}).version == "2.2.4",
             "an explicit legacy producer outranks the saved format");
@@ -74,11 +74,12 @@ void check_source_versions() {
     using fatcat::detail::native_slot_domain;
     using Domain = fatcat::detail::NativeSlotDomain;
     const json shared = {{"version", "02.08.01.55"}};
-    require(known_native_release("OrcaSlicer", "02.08.01.55") == "2.5.1" &&
+    require(known_native_release("OrcaSlicer", "02.08.01.55") == "02.08.01.55" &&
             known_native_release("BambuStudio", "2.8.1.55") == "02.08.01.55" &&
-            dialect.source(shared, {{"source_slicer", "OrcaSlicer"}}).version == "2.5.1" &&
+            dialect.source(shared, {{"source_slicer", "OrcaSlicer"}}).version == "02.08.01.55" &&
+            dialect.source(shared, {{"source_slicer", "OrcaSlicer"}, {"source_version", "2.5.3"}}).version == "2.5.3" &&
             dialect.source(shared, {}).slicer.empty() && dialect.source(shared, {}).version == "02.08.01.55",
-            "the shared saved format identifies a release only with a producer");
+            "a shared Orca format retains its identity until the application release is supplied");
     require(native_slot_domain("", "2.8.1.55", "filament_bridge_speed") == Domain::ambiguous &&
             native_slot_domain("", "2.8.1.55", "additional_cooling_fan_speed") == Domain::ambiguous &&
             native_slot_domain("", "2.8.1.55", "nozzle_temperature") == Domain::variant,

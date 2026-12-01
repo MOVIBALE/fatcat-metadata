@@ -13,9 +13,9 @@ native source index and compatibility rules as composition:
 import fatcat_metadata as fatcat
 
 targets = fatcat.list_targets()["targets"]
-machines = fatcat.list_machines("BambuStudio", "02.09.01.70")["sources"]
+machines = fatcat.list_machines("BambuStudio", "02.09.02.62")["sources"]
 choices = fatcat.list_project_options({
-    "slicer_id": "BambuStudio", "application_version": "02.09.01.70",
+    "slicer_id": "BambuStudio", "application_version": "02.09.02.62",
     "machine_uid": "bambu-lab:a1-mini", "nozzle_uid": "nozzle:0.4mm",
     "build_plate_uid": "plate:textured-pei",
 })
@@ -28,7 +28,7 @@ instead of loading the full machine catalog:
 
 ```python
 source = fatcat.native_project_source({
-    "slicer_id": "BambuStudio", "application_version": "02.09.01.70",
+    "slicer_id": "BambuStudio", "application_version": "02.09.02.62",
     "machine_uid": "bambu-lab:p2s", "nozzle_uid": "nozzle:0.4mm",
 })
 ```
@@ -71,7 +71,7 @@ import fatcat_metadata
 selection = {
     "project_source": "fatcat_native",
     "slicer_id": "BambuStudio",
-    "application_version": "02.09.01.70",
+    "application_version": "02.09.02.62",
     "machine_uid": "bambu-lab:a1-mini",
     "nozzle_uid": "nozzle:0.4mm",
     "build_plate_uid": "plate:textured-pei",
@@ -216,7 +216,7 @@ the SDK uses the project's version and the available native layout metadata.
 and `read_project_layout` accept the same source hints and validate the same slot
 boundaries as the composer.
 
-The OrcaSlicer 2.4.2 composition target accepts templates saved by OrcaSlicer
+The OrcaSlicer 2.5.3 composition target accepts templates saved by OrcaSlicer
 2.5.1. OrcaSlicer 2.5.1 and BambuStudio 02.08.01.55 both save project version
 `02.08.01.55`. Archive readers use the Application metadata to identify the
 producer. For settings alone, supply `source_slicer` to select the corresponding
@@ -300,7 +300,9 @@ with source XML, part/slot mappings and actual placement.
 
 For Bambu Studio, set `plate.filament_maps` to assign a physical print head
 to every final material slot, including unused slots. Each entry is an integer
-from 1 through the number of entries in the final project's `nozzle_diameter`.
+from 1 through the physical head count. On a single-extruder hotend changer,
+`extruder_max_nozzle_count` supplies that count (seven on P3C). The SDK writes
+`Nozzle Manual`, a one-based extruder map and a zero-based `filament_nozzle_map`.
 For an X2D with red, yellow, blue, black and white slots in that order,
 `[1, 1, 1, 2, 1]` assigns black to head 2. The SDK writes `Manual` and
 `1 1 1 2 1` to the plate in `Metadata/model_settings.config`. On a merge,
@@ -308,8 +310,8 @@ the array follows the final output slot order and overrides the first source
 plate's routing. Omit the array to retain the target's usual plate settings.
 
 Bambu Studio 支持用 `plate.filament_maps` 指定每个最终材料槽对应的物理喷头。
-按输出槽位顺序填写整数，包含未使用的槽位。喷头编号从 1 开始，上限为工程
-`nozzle_diameter` 数组的长度。以红、黄、蓝、黑、白五槽的 X2D 为例，
+按输出槽位顺序填写整数，包含未使用的槽位。喷头编号从 1 开始，上限为工程的物理喷头数。单挤出机换头机型使用
+`extruder_max_nozzle_count`，P3C 上限为 7。P3C 的 `filament_nozzle_map` 从 0 开始。以红、黄、蓝、黑、白五槽的 X2D 为例，
 `[1, 1, 1, 2, 1]` 表示黑料用 2 号喷头，其余用 1 号。合并时传入该数组会覆盖
 首个来源打印盘上的映射。省略该字段沿用原有打印盘设置。
 
@@ -334,7 +336,7 @@ template import, slot extraction, layout reading and `patch_wipe_tower` are
 advanced JSON/XML operations; their existing signatures are listed in the
 installed stub and public headers.
 
-`read_project_layout` reports tower volumes in mm³. Snapmaker Orca 2.4.1
+`read_project_layout` reports tower volumes in mm³. Snapmaker Orca 2.4.2
 templates may store one value shared by all spools and flow modes, one value
 per spool, or one per declared flow mode. When spools are reordered, shared
 values are repeated for each selected spool and other columns keep their groups.
@@ -345,7 +347,7 @@ tool. The native tool-change planner also indexes the packed settings by tool
 number, so its paths can exceed the active minimum. Consumers sizing a tower
 can budget these per-tool volumes. Other targets return an empty list.
 
-Snapmaker Orca 2.4.1 的耗材模板支持所有卷和流量档共享一个值、每卷一个值、每个流量档一个值。
+Snapmaker Orca 2.4.2 的耗材模板支持所有卷和流量档共享一个值、每卷一个值、每个流量档一个值。
 重排耗材时，每个选中的槽位得到同一共享值，其他字段保留各自的分组。`purge_volume` 计入每卷耗材当前流量档的最小冲刷量。
 其原生换头规划还会按工具号读取展开的数组，因此实际路径可能用掉更多材料。
 `tower_tool_purge_volumes` 给出各目标工具的占地预算，其他目标返回空列表。

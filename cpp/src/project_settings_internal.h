@@ -107,8 +107,9 @@ inline void validate_slots(const json &project, std::size_t &slot_count) {
         if (!project.contains(key)) {
             continue;
         }
-        const auto values = string_array(
-            project.at(key), "project." + key, key != "filament_ids");
+        // A native preset may omit its vendor filament_id. Keep that slot's
+        // empty ID and retain its separate filament_settings_id identity.
+        const auto values = string_array(project.at(key), "project." + key);
         if (values.size() != slot_count) {
             invalid("project." + key + " slots must match filament_settings_id");
         }

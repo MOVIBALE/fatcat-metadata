@@ -1,0 +1,25 @@
+{
+    "compatible_printers": [
+        "Flashforge Creator 5 Pro 0.4 nozzle",
+        "Flashforge Creator 5 Pro 0.6 nozzle",
+        "Flashforge Creator 5 Pro 0.8 nozzle"
+    ],
+    "filament_extruder_variant": [
+        "Direct Drive Standard"
+    ],
+    "filament_id": "FFPPAGF",
+    "filament_settings_id": [
+        "Flashforge PPA-GF @FF C5P"
+    ],
+    "filament_type": [
+        "PPA-GF"
+    ],
+    "from": "system",
+    "inherits": "Flashforge PPA-CF @FF C5P",
+    "instantiation": "true",
+    "is_custom_defined": "0",
+    "name": "Flashforge PPA-GF @FF C5P",
+    "setting_id": "7X8PYZ9ZbBBG4YuG",
+    "type": "filament",
+    "version": "2.4.0.8"
+}

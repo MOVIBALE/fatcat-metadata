@@ -1,4 +1,4 @@
-"""Snapmaker Orca 2.4.1 project and wipe-tower flow semantics."""
+"""Snapmaker Orca 2.4.2 project and wipe-tower flow semantics."""
 
 import json
 import unittest
@@ -7,7 +7,7 @@ import fatcat_metadata as fatcat
 
 
 TARGET = {
-    "slicer_id": "SnapmakerOrca", "application_version": "2.4.1",
+    "slicer_id": "SnapmakerOrca", "application_version": "2.4.2",
     "machine_uid": "snapmaker:u1", "nozzle_uid": "nozzle:0.4mm",
     "build_plate_uid": "plate:textured-pei",
 }
@@ -22,7 +22,7 @@ class SnapmakerFlowTests(unittest.TestCase):
             {"name": "PLA-CF", "colour": "#112233",
              "native_filament_profile_name": "Snapmaker PLA-CF @U1 0.4 nozzle"},
             {"name": "PLA", "colour": "#445566",
-             "native_filament_profile_name": "Snapmaker PLA Basic @U1"},
+             "native_filament_profile_name": "Snapmaker PLA Basic @U1 0.4 nozzle"},
         ]
         cls.project = fatcat.compose_project_settings({
             **TARGET, "project_source": "fatcat_native", "source_materials": cls.materials,
@@ -54,6 +54,22 @@ class SnapmakerFlowTests(unittest.TestCase):
                 result = self.select(source, slots)
                 self.assertEqual(result["nozzle_temperature"], temps)
                 self.assertEqual(result["nozzle_temperature_initial_layer"], initial)
+
+    def test_mixed_pla_petg_fills_native_defaults_without_changing_material_settings(self):
+        materials = [
+            {"name": "PLA", "material_type": "PLA", "colour": "#112233"},
+            {"name": "PETG", "material_type": "PETG", "colour": "#445566",
+             "native_filament_profile_name": "Snapmaker PETG @U1 0.4 nozzle"},
+        ]
+        project = fatcat.compose_project_settings({
+            **TARGET, "project_source": "fatcat_native", "source_materials": materials,
+        })["project_settings"]
+        self.assertEqual(project["filament_type"], ["PLA", "PETG"])
+        self.assertEqual(project["nozzle_temperature"], ["220", "245"])
+        self.assertEqual(project[RETRACT], ["10", "5"])
+        self.assertEqual(project[PURGE], ["15", "15"])
+        self.assertEqual(project["pellet_flow_coefficient"], ["0.4157", "0.4157"])
+        self.assertEqual(project["overhang_fan_speed"], ["100", "100"])
 
     def test_invalid_segment_widths_are_rejected_even_for_flat_values(self):
         for steps, temps in ((["0", "1"], [211, 237]), (["2", "1"], [200, 211, 225, 237])):

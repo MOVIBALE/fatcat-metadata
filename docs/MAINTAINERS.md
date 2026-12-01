@@ -49,7 +49,7 @@ There are no machine-specific code paths.
 
 ## Refresh PrusaSlicer 3 separately
 
-The user-requested preview target is exactly `3.0.0-alpha13`. Update the target
+The user-requested preview target is exactly `3.0.0-alpha15`. Update the target
 manifest and its reviewed license-source identity together before collection.
 The collector derives release provenance from that identity. The YAML presets
 are resolved by the application, with an isolated data directory and no mesh
@@ -57,7 +57,7 @@ generation. Run with the exact native executable:
 
 ```bash
 python3 scripts/sync_prusa_sources.py \
-  --binary '/Applications/PrusaSlicer-3.0.0-alpha13.app/Contents/MacOS/PrusaSlicer'
+  --binary '/Applications/PrusaSlicer-3.0.0-alpha15.app/Contents/MacOS/PrusaSlicer'
 ```
 
 The native query enumerates 32 default-nozzle FFF selections. `--save` exports
@@ -102,13 +102,13 @@ their actual bundle paths) before running the updater:
 
 | `slicer_id` | Required version |
 | --- | --- |
-| `BambuStudio` | `02.09.01.70` |
-| `OrcaSlicer` | `2.4.2` |
+| `BambuStudio` | `02.09.02.62` |
+| `OrcaSlicer` | `2.5.3` |
 | `QIDIStudio` | `02.07.02.73` |
 | `ElegooSlicer` | `1.5.3.5` |
-| `AnycubicSlicerNext` | `2.0.0.6` |
-| `FlashStudio` | `1.7.19` |
-| `SnapmakerOrca` | `2.4.1` |
+| `AnycubicSlicerNext` | `2.0.0.7` |
+| `FlashStudio` | `1.7.23` |
+| `SnapmakerOrca` | `2.4.2` |
 
 Pass one app bundle for every `slicer_id` in the stable-target table above. The path must be the `.app` bundle
 root, which contains `Contents/Info.plist` and
@@ -128,17 +128,16 @@ python3 scripts/sync_native_project_sources.py \
   --application-root 'AnycubicSlicerNext=/Applications/AnycubicSlicerNext.app' \
   --application-root 'FlashStudio=/Applications/Flash Studio.app' \
   --application-root 'SnapmakerOrca=/Applications/Snapmaker Orca.app' \
-  --profiles-root "SnapmakerOrca=$HOME/Library/Application Support/Snapmaker_Orca/system"
+  --profiles-root "ElegooSlicer=/path/to/combined/Elegoo/profiles"
 ```
 
-Snapmaker Orca 2.4.1 offers its U1 preset pack independently of application updates.
-Install Snapmaker pack `02.03.04.05` in that application, then point `--profiles-root`
-to the directory containing `Snapmaker.json` and the adjacent `Snapmaker/` folder.
-This vendor revision restores the temperature wait at tool changes and corrects
-minimum purge volumes. The updater checks both the application and the preset pack
-version before copying any files. Other application snapshots use their bundled profiles.
-When the OTA and app copies differ only in line endings, the importer keeps the
-original app file. For changed or new presets it copies the OTA file byte for byte.
+Snapmaker Orca 2.4.2 bundles the reviewed Snapmaker manifest 02.03.09.00.
+For ElegooSlicer 1.5.3.5, overlay the installed Elegoo 01.05.03.08 manifest and
+vendor folder on the bundled profiles and supply that directory as the profiles
+root. The updater checks both applications and their vendor manifest versions.
+The OrcaSlicer 2.5.3 source input combines its release Info.plist with the
+profile JSON files from official tag v2.5.3 at commit
+`40c05129f566f3aef354ef4f9a6b3761fc678365`.
 
 The updater verifies each exact application version, copies machine/process/
 material profile files and their exact inheritance/include closure, and writes
@@ -163,22 +162,10 @@ the ordered `default_filament_profile_names` array too. Runtime profile reads
 are reused only within one composition/catalog call, so later calls reload
 updated files and inheritance cycle/depth checks remain active.
 
-OrcaSlicer 2.4.2 U1 0.4 mm has no native process. Its recorded complete Orca
-2.2.4 project supplies the process. For Textured PEI, the native 2.4.2
-`Snapmaker PLA @U1` profile has a zero plate temperature and cannot be selected;
-the recorded 2.2.4 `Snapmaker PLA Basic @U1` supplies its real 65/220 °C settings.
-The same plate resolution is used for explicit and omitted plate selections,
-and retained materials are checked too. The result identifies each actual
-`process_source` and `material_source`; historical settings must never be
-relabeled as 2.4.2 native presets. Catalogue availability does not guarantee
-that every material type or plate is supported. OrcaSlicer U1 0.6 mm has no PLA
-candidate; SnapmakerOrca 2.4.0 has genuine Generic PLA sources for 0.2/0.6/0.8 mm.
-
-The updater preserves the retained file and its source descriptor across
-refreshes. Check its recorded hardware, process provenance, content hash, and
-license before copying it. Remove the compatibility descriptor only when an
-exact native process and compatible materials become available and the
-replacement has been reviewed.
+OrcaSlicer 2.5.3 supplies U1 processes and materials for 0.2, 0.4, 0.6 and
+0.8 mm. The historical Orca 2.2.4 complete project remains identified by its
+original release, license and content hash. Native composition prefers the exact
+current process and a compatible material for the selected nozzle and bed.
 
 Review the generated source index, profile files, and
 `unavailable-sources.json` before continuing. In particular, confirm the source
@@ -216,8 +203,8 @@ preprocessor conditions manually: this limited importer is not a C++ compiler.
 ```bash
 python3 scripts/sync_process_contract.py --slicer OrcaSlicer \
   --print-config /path/to/exact-release/PrintConfig.cpp \
-  --definition-version 2.4.2 \
-  --source-url https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.4.2/src/libslic3r/PrintConfig.cpp \
+  --definition-version 2.5.3 \
+  --source-url https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.3/src/libslic3r/PrintConfig.cpp \
   --dry-run
 ```
 

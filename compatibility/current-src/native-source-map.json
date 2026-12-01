@@ -1,5 +1,13 @@
 {
   "schema_version": 1,
+  "model_resources": {
+    "BambuStudio": {
+      "bambu-lab:p3c": [
+        "BBL/machine/Bambu Lab P3C.json",
+        "BBL/Bambu Lab P3C_cover.png"
+      ]
+    }
+  },
   "machine_profiles": [
     {
       "slicer_id": "AnycubicSlicerNext",
@@ -1096,6 +1104,54 @@
     },
     {
       "slicer_id": "BambuStudio",
+      "machine_uid": "bambu-lab:p3c",
+      "nozzle_uid": "nozzle:0.2mm",
+      "machine_display_name": "Bambu Lab P3C",
+      "source_machine_profile_name": "Bambu Lab P3C 0.2 nozzle",
+      "supported_build_plate_uids": [
+        "plate:engineering",
+        "plate:textured-pei",
+        "plate:supertack"
+      ]
+    },
+    {
+      "slicer_id": "BambuStudio",
+      "machine_uid": "bambu-lab:p3c",
+      "nozzle_uid": "nozzle:0.4mm",
+      "machine_display_name": "Bambu Lab P3C",
+      "source_machine_profile_name": "Bambu Lab P3C 0.4 nozzle",
+      "supported_build_plate_uids": [
+        "plate:engineering",
+        "plate:textured-pei",
+        "plate:supertack"
+      ]
+    },
+    {
+      "slicer_id": "BambuStudio",
+      "machine_uid": "bambu-lab:p3c",
+      "nozzle_uid": "nozzle:0.6mm",
+      "machine_display_name": "Bambu Lab P3C",
+      "source_machine_profile_name": "Bambu Lab P3C 0.6 nozzle",
+      "supported_build_plate_uids": [
+        "plate:engineering",
+        "plate:textured-pei",
+        "plate:supertack"
+      ]
+    },
+    {
+      "slicer_id": "BambuStudio",
+      "machine_uid": "bambu-lab:p3c",
+      "nozzle_uid": "nozzle:0.8mm",
+      "machine_display_name": "Bambu Lab P3C",
+      "source_machine_profile_name": "Bambu Lab P3C 0.8 nozzle",
+      "supported_build_plate_uids": [
+        "plate:engineering",
+        "plate:textured-pei",
+        "plate:supertack"
+      ]
+    },
+    {
+      "slicer_id": "BambuStudio",
       "machine_uid": "bambu-lab:x1",
       "nozzle_uid": "nozzle:0.2mm",
       "machine_display_name": "Bambu Lab X1",
@@ -1715,6 +1771,106 @@
         "plate:smooth-pei",
         "plate:textured-pei",
         "plate:textured-cool",
+        "plate:supertack"
+      ]
+    },
+    {
+      "slicer_id": "OrcaSlicer",
+      "machine_uid": "bambu-lab:a2l",
+      "nozzle_uid": "nozzle:0.2mm",
+      "machine_display_name": "Bambu Lab A2L",
+      "source_machine_profile_name": "Bambu Lab A2L 0.2 nozzle",
+      "supported_build_plate_uids": [
+        "plate:engineering",
+        "plate:smooth-pei",
+        "plate:textured-pei",
+        "plate:supertack"
+      ]
+    },
+    {
+      "slicer_id": "OrcaSlicer",
+      "machine_uid": "bambu-lab:a2l",
+      "nozzle_uid": "nozzle:0.4mm",
+      "machine_display_name": "Bambu Lab A2L",
+      "source_machine_profile_name": "Bambu Lab A2L 0.4 nozzle",
+      "supported_build_plate_uids": [
+        "plate:engineering",
+        "plate:smooth-pei",
+        "plate:textured-pei",
+        "plate:supertack"
+      ]
+    },
+    {
+      "slicer_id": "OrcaSlicer",
+      "machine_uid": "bambu-lab:a2l",
+      "nozzle_uid": "nozzle:0.6mm",
+      "machine_display_name": "Bambu Lab A2L",
+      "source_machine_profile_name": "Bambu Lab A2L 0.6 nozzle",
+      "supported_build_plate_uids": [
+        "plate:engineering",
+        "plate:smooth-pei",
+        "plate:textured-pei",
+        "plate:supertack"
+      ]
+    },
+    {
+      "slicer_id": "OrcaSlicer",
+      "machine_uid": "bambu-lab:a2l",
+      "nozzle_uid": "nozzle:0.8mm",
+      "machine_display_name": "Bambu Lab A2L",
+      "source_machine_profile_name": "Bambu Lab A2L 0.8 nozzle",
+      "supported_build_plate_uids": [
+        "plate:engineering",
+        "plate:smooth-pei",
+        "plate:textured-pei",
+        "plate:supertack"
+      ]
+    },
+    {
+      "slicer_id": "OrcaSlicer",
+      "machine_uid": "bambu-lab:h2c",
+      "nozzle_uid": "nozzle:0.2mm",
+      "machine_display_name": "Bambu Lab H2C",
+      "source_machine_profile_name": "Bambu Lab H2C 0.2 nozzle",
+      "supported_build_plate_uids": [
+        "plate:engineering",
+        "plate:textured-pei",
+        "plate:supertack"
+      ]
+    },
+    {
+      "slicer_id": "OrcaSlicer",
+      "machine_uid": "bambu-lab:h2c",
+      "nozzle_uid": "nozzle:0.4mm",
+      "machine_display_name": "Bambu Lab H2C",
+      "source_machine_profile_name": "Bambu Lab H2C 0.4 nozzle",
+      "supported_build_plate_uids": [
+        "plate:engineering",
+        "plate:textured-pei",
+        "plate:supertack"
+      ]
+    },
+    {
+      "slicer_id": "OrcaSlicer",
+      "machine_uid": "bambu-lab:h2c",
+      "nozzle_uid": "nozzle:0.6mm",
+      "machine_display_name": "Bambu Lab H2C",
+      "source_machine_profile_name": "Bambu Lab H2C 0.6 nozzle",
+      "supported_build_plate_uids": [
+        "plate:engineering",
+        "plate:textured-pei",
+        "plate:supertack"
+      ]
+    },
+    {
+      "slicer_id": "OrcaSlicer",
+      "machine_uid": "bambu-lab:h2c",
+      "nozzle_uid": "nozzle:0.8mm",
+      "machine_display_name": "Bambu Lab H2C",
+      "source_machine_profile_name": "Bambu Lab H2C 0.8 nozzle",
+      "supported_build_plate_uids": [
+        "plate:engineering",
+        "plate:textured-pei",
         "plate:supertack"
       ]
     },
@@ -2465,6 +2621,21 @@
     {
       "slicer_id": "OrcaSlicer",
       "machine_uid": "snapmaker:u1",
+      "nozzle_uid": "nozzle:0.2mm",
+      "machine_display_name": "Snapmaker U1",
+      "source_machine_profile_name": "Snapmaker U1 (0.2 nozzle)",
+      "supported_build_plate_uids": [
+        "plate:cool",
+        "plate:engineering",
+        "plate:smooth-pei",
+        "plate:textured-pei",
+        "plate:textured-cool",
+        "plate:supertack"
+      ]
+    },
+    {
+      "slicer_id": "OrcaSlicer",
+      "machine_uid": "snapmaker:u1",
       "nozzle_uid": "nozzle:0.4mm",
       "machine_display_name": "Snapmaker U1",
       "source_machine_profile_name": "Snapmaker U1 (0.4 nozzle)",
@@ -2491,6 +2662,21 @@
       "nozzle_uid": "nozzle:0.6mm",
       "machine_display_name": "Snapmaker U1",
       "source_machine_profile_name": "Snapmaker U1 (0.6 nozzle)",
+      "supported_build_plate_uids": [
+        "plate:cool",
+        "plate:engineering",
+        "plate:smooth-pei",
+        "plate:textured-pei",
+        "plate:textured-cool",
+        "plate:supertack"
+      ]
+    },
+    {
+      "slicer_id": "OrcaSlicer",
+      "machine_uid": "snapmaker:u1",
+      "nozzle_uid": "nozzle:0.8mm",
+      "machine_display_name": "Snapmaker U1",
+      "source_machine_profile_name": "Snapmaker U1 (0.8 nozzle)",
       "supported_build_plate_uids": [
         "plate:cool",
         "plate:engineering",
@@ -2548,6 +2734,34 @@
       "nozzle_uid": "nozzle:0.4mm",
       "machine_display_name": "X-Plus 5",
       "source_machine_profile_name": "X-Plus 5 0.4 nozzle"
+    },
+    {
+      "slicer_id": "QIDIStudio",
+      "machine_uid": "qidi:x-smart-5",
+      "nozzle_uid": "nozzle:0.2mm",
+      "machine_display_name": "QIDI X-Smart 5",
+      "source_machine_profile_name": "X-Smart 5 0.2 nozzle"
+    },
+    {
+      "slicer_id": "QIDIStudio",
+      "machine_uid": "qidi:x-smart-5",
+      "nozzle_uid": "nozzle:0.4mm",
+      "machine_display_name": "QIDI X-Smart 5",
+      "source_machine_profile_name": "X-Smart 5 0.4 nozzle"
+    },
+    {
+      "slicer_id": "QIDIStudio",
+      "machine_uid": "qidi:x-smart-5",
+      "nozzle_uid": "nozzle:0.6mm",
+      "machine_display_name": "QIDI X-Smart 5",
+      "source_machine_profile_name": "X-Smart 5 0.6 nozzle"
+    },
+    {
+      "slicer_id": "QIDIStudio",
+      "machine_uid": "qidi:x-smart-5",
+      "nozzle_uid": "nozzle:0.8mm",
+      "machine_display_name": "QIDI X-Smart 5",
+      "source_machine_profile_name": "X-Smart 5 0.8 nozzle"
     },
     {
       "slicer_id": "SnapmakerOrca",

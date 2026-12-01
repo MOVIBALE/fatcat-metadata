@@ -5,6 +5,7 @@
         "Flashforge Creator 5 Pro 0.4 nozzle"
     ],
     "default_acceleration": "5000",
+    "exclude_object": "0",
     "from": "system",
     "gap_infill_speed": "120",
     "inherits": "0.12mm Standard @FF C5",
@@ -35,5 +36,6 @@
     "support_top_z_distance": "0.1",
     "top_shell_layers": "7",
     "top_surface_speed": "120",
+    "wipe_tower_extra_rib_length": "10",
     "version": "2.1.1.0"
 }

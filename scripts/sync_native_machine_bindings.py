@@ -88,6 +88,17 @@ def extent(machine: dict[str, Any]) -> tuple[str, str, str]:
     )
 
 
+def physical_tool_count(machine: dict[str, Any]) -> int:
+    nozzles = machine["nozzle_diameter"]
+    if machine.get("handle_hotend_as_extruder") != "1":
+        return len(nozzles)
+    capacities = machine.get("extruder_max_nozzle_count")
+    if (not isinstance(capacities, list) or len(capacities) != len(nozzles)
+            or any(not re.fullmatch(r"[1-9]\d*", str(n)) for n in capacities)):
+        raise ValueError(f"invalid hotend capacity in {machine.get('name')}")
+    return sum(map(int, capacities))
+
+
 def build_binding(
     row: dict[str, Any], source: dict[str, Any], machine: dict[str, Any], target: dict[str, Any],
 ) -> dict[str, Any]:
@@ -205,9 +216,9 @@ def sync(*, dry_run: bool = False) -> int:
         source = sources[source_key(rows[0])]
         machine = catalog.resolve("machine", source["machine_profile_path"], {})
         volume = extent(machine)
-        physical_count = len(machine["nozzle_diameter"])
-        if any(len(catalog.resolve("machine", sources[source_key(row)]["machine_profile_path"], {})
-                   .get("nozzle_diameter", [])) != physical_count for row in rows):
+        physical_count = physical_tool_count(machine)
+        if any(physical_tool_count(catalog.resolve(
+                "machine", sources[source_key(row)]["machine_profile_path"], {})) != physical_count for row in rows):
             raise ValueError(f"physical tool count differs by nozzle profile: {machine_uid}")
         nozzle_uids = sorted({row["nozzle_uid"] for row in rows}, key=lambda uid: Decimal(diameter(uid)))
         plate_sets = [set(row["supported_build_plate_uids"]) for row in rows

@@ -27,9 +27,9 @@ class NativeMaterialTests(unittest.TestCase):
                 )
                 final = json.loads(result["project_settings_json"])
                 target_filename = (
-                    "orca-slicer-2.4.2.json"
+                    "orca-slicer-2.5.3.json"
                     if slicer == "OrcaSlicer"
-                    else "bambu-studio-02.09.01.70.json"
+                    else "bambu-studio-02.09.02.62.json"
                 )
                 target = json.loads(
                     (data_root / "translations" / "targets" / target_filename)

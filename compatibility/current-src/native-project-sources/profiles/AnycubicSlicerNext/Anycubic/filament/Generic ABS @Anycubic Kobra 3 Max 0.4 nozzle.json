@@ -2,7 +2,7 @@
     "type": "filament",
     "from": "system",
     "setting_id": "GFSA04",
-    "filament_id": "GFABS",
+    "filament_id": "GFGeneric ABS",
     "is_custom_defined": "0",
     "instantiation": "true",
     "version": "1.3.2510.31",

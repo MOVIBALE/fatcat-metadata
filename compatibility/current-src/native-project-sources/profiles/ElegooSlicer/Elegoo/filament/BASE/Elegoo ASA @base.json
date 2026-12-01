@@ -9,9 +9,45 @@
 		"Elegoo"
 	],
 	"filament_density": [
-		"1.1"
+		"1.09"
 	],
 	"filament_max_volumetric_speed": [
 		"12"
+	],
+	"eng_plate_temp": [
+		"90"
+	],
+	"eng_plate_temp_initial_layer": [
+		"90"
+	],
+	"hot_plate_temp": [
+		"90"
+	],
+	"hot_plate_temp_initial_layer": [
+		"90"
+	],
+	"textured_plate_temp": [
+		"90"
+	],
+	"textured_plate_temp_initial_layer": [
+		"90"
+	],
+	"cool_plate_temp": [
+		"90"
+	],
+	"cool_plate_temp_initial_layer": [
+		"90"
+	],
+	"supertack_plate_temp": [
+		"90"
+	],
+	"supertack_plate_temp_initial_layer": [
+		"90"
+	],
+	"textured_cool_plate_temp": [
+		"90"
+	],
+	"textured_cool_plate_temp_initial_layer": [
+		"90"
 	]
 }

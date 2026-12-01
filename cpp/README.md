@@ -32,7 +32,7 @@ are in the root README and `tests/`.
 subdirectory. It builds against the public headers and packaged compatibility
 data without relying on internal build targets. It receives one public data
 root; the library resolves canonical/target files and native sources. It builds
-a Bambu A1 project and the Orca 2.4.2 U1 project whose retained process is from
+a Bambu A1 project and the Orca 2.5.3 U1 project whose retained process is from
 Orca 2.2.4. No prebuilt project fixture is needed.
 
 ```bash
