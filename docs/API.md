@@ -311,7 +311,22 @@ template import, slot extraction, layout reading and `patch_wipe_tower` are
 advanced JSON/XML operations; their existing signatures are listed in the
 installed stub and public headers.
 
-`read_project_layout` reports tower volumes in mm³. For Bambu projects that
+`read_project_layout` reports tower volumes in mm³. Snapmaker Orca 2.4.1
+templates may store a flow option once per spool or once per declared flow
+mode. Temperature, retraction and the other flow options retain their own
+shape when reordering spools. On this target,
+`purge_volume` includes the minimum purge of each spool's active flow mode.
+`tower_tool_purge_volumes` gives the physical allowance for each destination
+tool. The native tool-change planner also indexes the packed settings by tool
+number, so its paths can exceed the active minimum. Consumers sizing a tower
+can budget these per-tool volumes. Other targets return an empty list.
+
+Snapmaker Orca 2.4.1 的耗材模板允许每卷一个值，也允许每个流量档一个值。
+重排耗材时，温度、回抽等字段各自保留原有分组。`purge_volume` 计入每卷耗材当前流量档的最小冲刷量。
+其原生换头规划还会按工具号读取展开的数组，因此实际路径可能用掉更多材料。
+`tower_tool_purge_volumes` 给出各目标工具的占地预算，其他目标返回空列表。
+
+For Bambu projects that
 enable `handle_hotend_as_extruder`, `purge_volume` also covers the largest
 `filament_prime_volume_nc`. The separate `nozzle_change_volume` converts the
 largest `filament_change_length_nc` to volume using the filament diameter,

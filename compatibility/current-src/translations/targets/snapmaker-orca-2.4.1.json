@@ -141,6 +141,14 @@
       "value": "SnapmakerOrca-02.02.49.02"
     },
     "wipe_tower": {
+      "wall_type": {
+        "key": "wipe_tower_wall_type",
+        "values": {
+          "rib": "rib",
+          "rectangle": "rectangle"
+        },
+        "source_url": "https://github.com/Snapmaker/OrcaSlicer/blob/bac6fd5c1e1c23ddf057cf6471ba4ed7ed621c4c/src/libslic3r/PrintConfig.cpp#L6265-L6279"
+      },
       "enabled_key": "enable_prime_tower",
       "x_key": "wipe_tower_x",
       "y_key": "wipe_tower_y",

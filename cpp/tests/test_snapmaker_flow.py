@@ -86,6 +86,26 @@ class SnapmakerFlowTests(unittest.TestCase):
         self.assertEqual(single["filament_change_volume"], 0)
         self.assertEqual(single["purge_volume"], 67)
 
+    def test_native_toolchange_paths_only_reach_the_first_four_packed_rows(self):
+        source = fatcat.compose_project_settings({
+            **TARGET, "project_source": "fatcat_native", "source_materials": [self.materials[0]] * 4,
+        })["project_settings"]
+        for values, physical in (
+            (["15", "90"] * 4, [45, 90, 45, 90]),
+            (["15"] * 7 + ["90"], [45, 45, 45, 45]),
+        ):
+            with self.subTest(values=values):
+                layout = json.loads(fatcat.read_project_layout(json.dumps(
+                    {**source, PURGE: values}), json.dumps(TARGET)))
+                self.assertEqual(layout["purge_volume"], 45)
+                self.assertEqual(layout["tower_tool_purge_volumes"], physical)
+                self.assertIn("rectangle", layout["tower_wall_types"])
+
+    def test_flat_purge_is_expanded_per_spool_before_native_tool_number_lookup(self):
+        layout = self.layout(**{PURGE: ["80", "15"], "prime_volume": "45"})
+        self.assertEqual(layout["purge_volume"], 80)
+        self.assertEqual(layout["tower_tool_purge_volumes"], [80, 80])
+
     def test_missing_choice_defaults_to_standard_in_declared_order(self):
         fields = {
             "filament_flow_step_size": ["1", "2"],
