@@ -36,7 +36,76 @@ def inventory_model_requests(project):
     return {"single": single, "merged": merged}
 
 
+def written_inventory(project, model, encoding):
+    if encoding == "json":
+        result = json.loads(fatcat.compose_model_metadata(json.dumps(project), json.dumps(model)))
+    else:
+        result = fatcat.compose_model_metadata(project, model)
+    return json.loads(next(p["content"] for p in result["parts"] if p["role"] == "project_settings"))
+
+
 class P3CNativeSourceTests(unittest.TestCase):
+    def test_completed_inventory_is_serialized_by_all_four_entry_points(self):
+        base = fatcat.compose_project_settings(request("0.2", ("PLA", "PLA")))["project_settings"]
+        models = inventory_model_requests(base)
+        for slots, diameters, heads, expected_slots, expected_diameters in (
+            ([0, 6], None, [7, 1], ["0", "6"], ["0.2", "0.2"]),
+            ([0, 6], ["0.20"], [7, 1], ["0", "6"], ["0.2", "0.2"]),
+            (None, [], [2, 1], ["0", "1"], ["0.2", "0.2"]),
+            ([], ["0.200", "0.6"], [2, 1], ["0", "1"], ["0.200", "0.6"]),
+            (["6"], [0.2, 0.6], [2, 1], ["0", "1"], ["0.2", "0.6"]),
+            (["6", "3", "0"], [None], [2, 1], ["0", "1"], ["0.2", "0.2"]),
+        ):
+            project = {**base, "extruder_nozzle_count": [2], "extruder_nozzle_volume_type": ["High Flow", "Standard"]}
+            for key, values in (("extruder_nozzle_slot", slots), ("extruder_nozzle_diameter", diameters)):
+                if values is None:
+                    project.pop(key, None)
+                else:
+                    project[key] = values
+            for path, model in models.items():
+                model = {**model, "plate": {**model["plate"], "filament_maps": heads}}
+                for encoding in ("dict", "json"):
+                    with self.subTest(slots=slots, diameters=diameters, path=path, encoding=encoding):
+                        out = written_inventory(project, model, encoding)
+                        self.assertEqual(out["extruder_nozzle_slot"], expected_slots)
+                        self.assertEqual(out["extruder_nozzle_diameter"], expected_diameters)
+                        self.assertEqual(out["extruder_nozzle_count"], ["2"])
+                        self.assertEqual(out["extruder_nozzle_volume_type"], ["High Flow", "Standard"])
+                        self.assertEqual(out["filament_nozzle_map"], [str(head - 1) for head in heads])
+                        self.assertEqual(out["filament_volume_map"], ["0", "1"])
+
+    def test_typed_changer_options_and_missing_nominal_diameter_use_native_strings(self):
+        base = fatcat.compose_project_settings(request("0.2", ("PLA", "PLA")))["project_settings"]
+        model = inventory_model_requests(base)["single"]
+        model["plate"]["filament_maps"] = [7, 1]
+        for nominal, expected in ((0.2, "0.2"), (None, "0.20"), ("nil", "0.20")):
+            with self.subTest(nominal=nominal):
+                project = {**base, "handle_hotend_as_extruder": True, "extruder_max_nozzle_count": [7],
+                           "nozzle_diameter": [nominal], "extruder_nozzle_count": [2], "extruder_nozzle_slot": [0, 6],
+                           "extruder_nozzle_volume_type": ["Standard"] * 2, "extruder_nozzle_diameter": ["0.20"]}
+                out = written_inventory(project, model, "dict")
+                self.assertEqual(out["handle_hotend_as_extruder"], "1")
+                self.assertEqual(out["extruder_max_nozzle_count"], ["7"])
+                self.assertEqual(out["nozzle_diameter"], [expected])
+                self.assertEqual(out["extruder_nozzle_diameter"], [expected, expected])
+
+    def test_conflicting_or_invalid_inventory_diameters_fail_at_all_four_entry_points(self):
+        base = fatcat.compose_project_settings(request("0.2", ("PLA", "PLA")))["project_settings"]
+        models = inventory_model_requests(base)
+        for nominal, entries in (
+            ("0.2", ["0.6"]), ("0.2", ["0.2", "0.2", "0.4"]), (None, []), (None, ["0.2", "0.6"]),
+            ("0.2", ["0", "0.2"]), ("0.2", ["-0.4"]), ("0.2", ["0.2", None]),
+            ("0.2", ["nan", "0.2"]), ("0.2", ["0.4mm"]), ("0.2", "0.2"),
+        ):
+            project = {**base, "nozzle_diameter": [nominal], "extruder_nozzle_count": ["2"],
+                       "extruder_nozzle_volume_type": ["Standard", "High Flow"], "extruder_nozzle_diameter": entries}
+            for path, model in models.items():
+                model = {**model, "plate": {**model["plate"], "filament_maps": [1, 2]}}
+                for encoding in ("dict", "json"):
+                    with self.subTest(nominal=nominal, entries=entries, path=path, encoding=encoding):
+                        with self.assertRaisesRegex(ValueError, "extruder_nozzle_diameter"):
+                            written_inventory(project, model, encoding)
+
     def test_manual_maps_follow_installed_physical_slots(self):
         base = fatcat.compose_project_settings(request("0.6", ("PLA", "PLA")))["project_settings"]
         standard, high = "Standard", "High Flow"
@@ -62,6 +131,9 @@ class P3CNativeSourceTests(unittest.TestCase):
                     parts = {p["role"]: p["content"] for p in fatcat.compose_model_metadata(project, model)["parts"]
                              if "content" in p}
                     written = json.loads(parts["project_settings"])
+                    expected_slots = (slots if slots is not None and len(slots) == len(types)
+                                      else [str(i) for i in range(len(types))])
+                    self.assertEqual(written["extruder_nozzle_slot"], expected_slots)
                     self.assertEqual(written["filament_nozzle_map"], [str(h - 1) for h in heads])
                     self.assertEqual(written["filament_volume_map"], expected)
                     self.assertEqual(written["filament_map"], ["1", "1"])

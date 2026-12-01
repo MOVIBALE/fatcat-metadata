@@ -8,8 +8,8 @@ namespace fatcat::detail {
 
 // Upper physical head ID for a single-extruder changer, including unoccupied slots.
 std::optional<std::size_t> hotend_tool_capacity(const nlohmann::json &project);
-// Zero-based physical slot to Bambu NozzleVolumeType for installed hotends only.
-std::map<std::size_t, std::size_t> installed_hotend_volumes(const nlohmann::json &project, std::size_t capacity);
+// Complete the Bambu per-slot inventory and return installed physical slots with their volume types.
+std::map<std::size_t, std::size_t> normalize_hotend_inventory(nlohmann::json &project, std::size_t capacity);
 
 enum class SlotDomain { material, variant, owner, device, directory, scoped, pairs, matrix, unresolved };
 

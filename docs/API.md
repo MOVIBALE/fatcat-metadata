@@ -303,11 +303,14 @@ to every final material slot, including unused slots. Head IDs start at 1 and
 may repeat. On P3C, `extruder_max_nozzle_count` sets the upper bound of 7.
 `extruder_nozzle_count` gives the installed count. Each inventory entry pairs
 its zero-based `extruder_nozzle_slot` with its `extruder_nozzle_volume_type`.
-Without a complete slot list, entries occupy consecutive slots starting at 0.
+Without a complete slot list, the SDK writes consecutive physical slots starting at 0.
+It preserves complete per-slot diameter tables. To fill a missing or partial
+`extruder_nozzle_diameter`, the available diameters and the printer's
+`nozzle_diameter` must identify a single positive diameter. Conflicting values raise an error.
 The SDK writes `Nozzle Manual`, logical extruder 1, the physical slots in
 `filament_nozzle_map` and their volume types in the project and plate maps.
-Selecting an uninstalled head raises `ProjectValidationError` with
-`detail.kind` set to `hotend_not_installed`.
+Selecting an uninstalled head raises `ProjectValidationError`. For the caught
+exception `exc`, `exc.detail["kind"]` is `"hotend_not_installed"`.
 For an X2D with red, yellow, blue, black and white slots in that order,
 `[1, 1, 1, 2, 1]` assigns black to head 2. The SDK writes `Manual` and
 `1 1 1 2 1` to the plate in `Metadata/model_settings.config`. On a merge,
@@ -317,9 +320,12 @@ plate's routing. Omit the array to retain the target's usual plate settings.
 Bambu Studio 支持用 `plate.filament_maps` 为每个最终材料槽指定物理喷头，包括未使用的材料槽。
 喷头编号从 1 开始，多个材料槽可以共用一把喷头。P3C 的 `extruder_max_nozzle_count` 指定编号上限 7，
 `extruder_nozzle_count` 指定实装数量。每条库存记录用 `extruder_nozzle_slot` 标出从 0 开始的物理槽位，
-用同一条记录的 `extruder_nozzle_volume_type` 指定容积类型。槽位表不完整时，从 0 起按记录顺序连续编号。
+用同一条记录的 `extruder_nozzle_volume_type` 指定容积类型。槽位表不完整时，SDK 从 0 起按记录顺序写全物理槽号。
+完整的逐槽口径表按原顺序保留。`extruder_nozzle_diameter` 缺失或长度不符时，已有口径与打印机
+`nozzle_diameter` 必须能确定唯一正口径才能补齐，数值冲突时报错。
 SDK 写入 `Nozzle Manual`、逻辑挤出机 1、物理槽位表 `filament_nozzle_map` 及工程和打印盘的容积类型表。
-选择未安装的喷头时，`ProjectValidationError` 的 `detail.kind` 为 `hotend_not_installed`。
+选择未安装的喷头会抛出 `ProjectValidationError`。捕获异常 `exc` 后，
+`exc.detail["kind"]` 的值为 `"hotend_not_installed"`。
 以红、黄、蓝、黑、白五槽的 X2D 为例，
 `[1, 1, 1, 2, 1]` 表示黑料用 2 号喷头，其余用 1 号。合并时传入该数组会覆盖
 首个来源打印盘上的映射。省略该字段沿用原有打印盘设置。

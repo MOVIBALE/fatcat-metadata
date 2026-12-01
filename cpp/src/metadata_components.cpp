@@ -805,7 +805,7 @@ ManualPlateMaps manual_plate_maps(const json &request, json &project, const std:
     }
     const auto tool_capacity = detail::hotend_tool_capacity(project);
     const auto head_count = tool_capacity.value_or(nozzles.size());
-    const auto installed = tool_capacity ? detail::installed_hotend_volumes(project, *tool_capacity)
+    const auto installed = tool_capacity ? detail::normalize_hotend_inventory(project, *tool_capacity)
                                          : std::map<std::size_t, std::size_t>{};
     ManualPlateMaps result;
     json nozzle_map = json::array();

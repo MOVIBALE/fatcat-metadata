@@ -614,6 +614,38 @@ void test_output_is_stable_and_does_not_reset_project_materials() {
            "a native material preset was applied unexpectedly");
 }
 
+void test_manual_hotend_inventory_is_written_to_project_settings() {
+    json project = project_data();
+    project.update({{"handle_hotend_as_extruder", "1"}, {"nozzle_diameter", {"0.6"}},
+                    {"extruder_max_nozzle_count", {"7"}}, {"extruder_nozzle_count", {"2"}},
+                    {"extruder_nozzle_volume_type", {"High Flow", "Standard"}}});
+    json request = metadata_request();
+    request["plate"]["filament_maps"] = {2, 1, 2, 1};
+    const auto written = [&] {
+        const auto result = compose(project, request);
+        return json::parse(part_for_role(result, "project_settings").at("content").get<std::string>());
+    };
+    const auto dense = written();
+    expect(dense.at("extruder_nozzle_slot") == json::array({"0", "1"}) &&
+               dense.at("extruder_nozzle_diameter") == json::array({"0.6", "0.6"}) &&
+               dense.at("filament_volume_map") == json::array({"0", "1", "0", "1"}),
+           "missing per-slot tables must serialize the dense inventory used for routing");
+
+    request["plate"]["filament_maps"] = {7, 1, 7, 1};
+    project["extruder_nozzle_slot"] = {6, 0};
+    project["extruder_nozzle_diameter"] = {"0.60"};
+    const auto sparse = written();
+    expect(sparse.at("extruder_nozzle_slot") == json::array({"6", "0"}) &&
+               sparse.at("extruder_nozzle_diameter") == json::array({"0.6", "0.6"}) &&
+               sparse.at("filament_nozzle_map") == json::array({"6", "0", "6", "0"}),
+           "sparse slot IDs must survive completion of an unambiguous diameter table");
+    project["extruder_nozzle_diameter"] = {"0.4", "0.60"};
+    expect(written().at("extruder_nozzle_diameter") == project.at("extruder_nozzle_diameter"),
+           "a complete mixed-diameter inventory must preserve its original entries");
+    project["extruder_nozzle_diameter"] = {"0.4"};
+    expect_error([&] { written(); }, "extruder_nozzle_diameter");
+}
+
 void test_orca_uses_shared_model_parts_and_its_own_dialect() {
     const json orca = json::parse(read_file(
         "compatibility/current-src/translations/targets/orca-slicer-2.5.3.json"));
@@ -779,6 +811,7 @@ int main() {
         test_xml10_text_is_rejected_before_serialization();
         test_reference_validation_uses_path_segments();
         test_output_is_stable_and_does_not_reset_project_materials();
+        test_manual_hotend_inventory_is_written_to_project_settings();
         test_orca_uses_shared_model_parts_and_its_own_dialect();
         test_bambu_composes_all_metadata_parts_and_relationships();
         test_orca_omits_bambu_only_components_and_relationships();
@@ -786,6 +819,6 @@ int main() {
         std::cerr << "metadata_components_test failed: " << error.what() << '\n';
         return EXIT_FAILURE;
     }
-    std::cout << "metadata_components_test passed: 13 behavior groups\n";
+    std::cout << "metadata_components_test passed: 14 behavior groups\n";
     return EXIT_SUCCESS;
 }

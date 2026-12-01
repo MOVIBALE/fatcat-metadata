@@ -9,6 +9,7 @@
 
 #include "difference_index.h"
 #include "fatcat/metadata_components.h"
+#include "fatcat/wipe_tower.h"
 #include "native_slot_schema.h"
 
 namespace fatcat::detail {
@@ -326,6 +327,51 @@ MaterialLayout device_ranges(const json &project, const SourceDialect &source,
     return ranges_from(widths);
 }
 
+double normalize_hotend_diameter(json &value, const std::string &field) {
+    // Bambu's project JSON loader expects numbers in option arrays to be strings.
+    if (value.is_number()) value = value.dump();
+    double diameter = 0;
+    if (!value.is_string() || !parse_finite_decimal_string(value.get_ref<const std::string &>(), diameter) ||
+        diameter <= 0)
+        throw MetadataComponentsError(field + " must be a finite positive nozzle diameter");
+    return diameter;
+}
+
+void complete_hotend_diameters(json &project, std::size_t total) {
+    auto &diameters = project["extruder_nozzle_diameter"];
+    if (!diameters.is_null() && !diameters.is_array())
+        throw MetadataComponentsError("extruder_nozzle_diameter must be an array of installed nozzle diameters");
+    const bool complete = diameters.is_array() && diameters.size() == total;
+    auto &nominal = project.at("nozzle_diameter").at(0);
+    const bool missing_nominal = nominal.is_null() || nominal == "" || nominal == "nil";
+    std::optional<double> common;
+    std::string common_text;
+    if (!missing_nominal) {
+        common = normalize_hotend_diameter(nominal, "nozzle_diameter[0]");
+        common_text = nominal.get<std::string>();
+    }
+    for (std::size_t i = 0; i < diameters.size(); ++i) {
+        auto &value = diameters.at(i);
+        if (!complete && (value.is_null() || value == "")) continue;
+        const auto field = "extruder_nozzle_diameter[" + std::to_string(i) + "]";
+        const double diameter = normalize_hotend_diameter(value, field);
+        if (complete && !missing_nominal) continue;  // Complete per-slot records may have distinct diameters.
+        if (common && *common != diameter) {
+            if (complete)
+                throw MetadataComponentsError("nozzle_diameter[0] cannot be inferred from mixed extruder_nozzle_diameter values");
+            throw MetadataComponentsError(field + " conflicts with " + common_text +
+                                          " mm while inferring the incomplete extruder_nozzle_diameter table");
+        }
+        if (!common) {
+            common = diameter;
+            common_text = value.get<std::string>();
+        }
+    }
+    if (!common) throw MetadataComponentsError("extruder_nozzle_diameter cannot be inferred without a valid nozzle diameter");
+    if (!complete) diameters = json::array_t(total, common_text);
+    if (missing_nominal) nominal = common_text;
+}
+
 }  // namespace
 
 std::optional<std::size_t> hotend_tool_capacity(const json &project) {
@@ -340,34 +386,43 @@ std::optional<std::size_t> hotend_tool_capacity(const json &project) {
     return capacity > 1 ? std::optional(capacity) : std::nullopt;
 }
 
-std::map<std::size_t, std::size_t> installed_hotend_volumes(const json &project, std::size_t capacity) {
+std::map<std::size_t, std::size_t> normalize_hotend_inventory(json &project, std::size_t capacity) {
+    // The changer predicate also accepts typed JSON inputs. Emit Bambu's native option encoding.
+    project["handle_hotend_as_extruder"] = "1";
+    for (auto &limit : project.at("extruder_max_nozzle_count"))
+        if (limit.is_number_unsigned()) limit = limit.dump();
     const auto counts = project.find("extruder_nozzle_count");
     if (counts == project.end() || !counts->is_array() || counts->empty())
         throw MetadataComponentsError("extruder_nozzle_count must specify the installed hotend count");
     std::size_t total = 0;
-    for (const auto &value : *counts) {
+    for (auto &value : *counts) {
         const auto count = native_index(value);
         if (!count || *count > std::numeric_limits<std::size_t>::max() - total)
             throw MetadataComponentsError("extruder_nozzle_count must contain valid non-negative counts");
         total += *count;
+        if (value.is_number()) value = std::to_string(*count);
     }
     const auto types = project.find("extruder_nozzle_volume_type");
     if (types == project.end() || !types->is_array() || types->size() != total)
         throw MetadataComponentsError("extruder_nozzle_volume_type must have one entry per installed hotend");
-    const auto slots = project.find("extruder_nozzle_slot");
-    // MultiNozzleUtils uses dense inventory order unless every record has an explicit slot.
-    const bool explicit_slots = slots != project.end() && slots->is_array() && slots->size() == total;
+    if (!total) return {};  // All requested heads are uninstalled.
+    auto &slots = project["extruder_nozzle_slot"];
+    const bool explicit_slots = slots.is_array() && slots.size() == total;
+    // PresetBundle rebuilds the inventory unless both per-slot tables cover every installed record.
+    if (!explicit_slots) slots = json::array_t(total);
+    complete_hotend_diameters(project, total);
     constexpr std::array<std::string_view, 6> names = {
         "Standard", "High Flow", "Hybrid", "TPU High Flow", "TPU285", "E3D High Flow"};
     std::map<std::size_t, std::size_t> installed;
     for (std::size_t row = 0; row < total; ++row) {
-        const auto slot = explicit_slots ? native_index(slots->at(row)) : std::optional(row);
+        const auto slot = explicit_slots ? native_index(slots.at(row)) : std::optional(row);
         if (!slot || *slot >= capacity)
             throw MetadataComponentsError("extruder_nozzle_slot is outside the physical hotend range");
         const auto &type = types->at(row);
         if (!type.is_string()) throw MetadataComponentsError("unknown installed Bambu nozzle volume type");
         const auto it = std::find(names.begin(), names.end(), type.get_ref<const std::string &>());
         if (it == names.end()) throw MetadataComponentsError("unknown installed Bambu nozzle volume type");
+        slots.at(row) = std::to_string(*slot);
         installed[*slot] = static_cast<std::size_t>(it - names.begin());
     }
     return installed;
