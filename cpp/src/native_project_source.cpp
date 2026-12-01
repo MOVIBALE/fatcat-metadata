@@ -844,6 +844,7 @@ json compose_builtin_project(const json &input_request, const json &canonical,
                 required_string(option, "path", "native material source")));
         }
         for (std::size_t slot = 0; slot < material_profiles.size(); ++slot) {
+            field_context.compose_profile_segments(material_profiles[slot]);
             field_context.record_profile(material_profiles[slot], material_names[slot]);
         }
         // A compatible preset in each slot is insufficient: their shared

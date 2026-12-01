@@ -18,6 +18,35 @@ _prusa_spec.loader.exec_module(prusa_refresh)
 
 
 class RetainedSourceRefreshTests(unittest.TestCase):
+    def test_snapmaker_refresh_requires_the_pinned_vendor_pack(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory)
+            bundled = app / "Contents/Resources/profiles"
+            updated = app / "updated"
+            bundled.mkdir(parents=True)
+            updated.mkdir()
+
+            def manifest(root, vendor, version):
+                (root / "Snapmaker.json").write_text(
+                    json.dumps({"name": vendor, "version": version}), encoding="utf-8")
+
+            manifest(bundled, "Snapmaker", "02.03.04.04")
+            with self.assertRaisesRegex(ValueError, "02.03.04.05"):
+                refresh._profiles_root("SnapmakerOrca", app, None)
+            manifest(updated, "Snapmaker", "02.03.04.05")
+            self.assertEqual(refresh._profiles_root("SnapmakerOrca", app, updated), updated)
+            for label, content in ((bundled, b'{"temp":220}\n'), (updated, b'{"temp":220}\r\n')):
+                (label / "sample.json").write_bytes(content)
+            destination = app / "staged"
+            relative = refresh._copy_profile(updated, destination, "SnapmakerOrca", "sample.json", bundled)
+            self.assertEqual((destination / relative).read_bytes(), (bundled / "sample.json").read_bytes())
+            (updated / "sample.json").write_bytes(b'{"temp":230}\r\n')
+            refresh._copy_profile(updated, destination, "SnapmakerOrca", "sample.json", bundled)
+            self.assertEqual((destination / relative).read_bytes(), (updated / "sample.json").read_bytes())
+            manifest(updated, "Another vendor", "02.03.04.05")
+            with self.assertRaisesRegex(ValueError, "expected Snapmaker"):
+                refresh._profiles_root("SnapmakerOrca", app, updated)
+
     def test_refresh_discovers_compatible_process_after_incompatible_inherited_default(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

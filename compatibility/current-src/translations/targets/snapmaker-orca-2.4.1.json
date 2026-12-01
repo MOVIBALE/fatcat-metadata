@@ -141,6 +141,14 @@
       "value": "SnapmakerOrca-02.02.49.02"
     },
     "wipe_tower": {
+      "wall_type": {
+        "key": "wipe_tower_wall_type",
+        "values": {
+          "rib": "rib",
+          "rectangle": "rectangle"
+        },
+        "source_url": "https://github.com/Snapmaker/OrcaSlicer/blob/bac6fd5c1e1c23ddf057cf6471ba4ed7ed621c4c/src/libslic3r/PrintConfig.cpp#L6265-L6279"
+      },
       "enabled_key": "enable_prime_tower",
       "x_key": "wipe_tower_x",
       "y_key": "wipe_tower_y",
@@ -233,8 +241,14 @@
           "filament_ramming_parameters": [
             "120 100 6.6 6.8 7.2 7.6 7.9 8.2 8.7 9.4 9.9 10.0| 0.05 6.6 0.45 6.8 0.95 7.8 1.45 8.3 1.95 9.7 2.45 10 2.95 7.6 3.45 7.6 3.95 7.6 4.45 7.6 4.95 7.6"
           ],
+          "filament_retract_length_toolchange": [
+            "10"
+          ],
           "filament_shrink": [
             "100%"
+          ],
+          "filament_volume_type": [
+            "standard"
           ],
           "filament_shrinkage_compensation_z": [
             "100%"
@@ -309,7 +323,6 @@
         "filament_retract_lift_above",
         "filament_retract_lift_below",
         "filament_retract_lift_enforce",
-        "filament_retract_length_toolchange",
         "filament_retraction_distances_when_cut",
         "filament_unload_time"
       ],
@@ -334,7 +347,6 @@
             "adaptive_pressure_advance_bridges",
             "adaptive_pressure_advance_model",
             "adaptive_pressure_advance_overhangs",
-            "additional_cooling_fan_speed",
             "chamber_temperature",
             "close_fan_the_first_x_layers",
             "complete_print_exhaust_fan_speed",
@@ -344,38 +356,27 @@
             "dont_slow_down_outer_wall",
             "during_print_exhaust_fan_speed",
             "enable_overhang_bridge_fan",
-            "enable_pressure_advance",
             "eng_plate_temp",
             "eng_plate_temp_initial_layer",
             "fan_cooling_layer_time",
-            "fan_max_speed",
-            "fan_min_speed",
             "filament_cooling_final_speed",
             "filament_cooling_initial_speed",
             "filament_cooling_moves",
             "filament_cost",
             "filament_density",
-            "filament_deretraction_speed",
             "filament_diameter",
             "filament_end_gcode",
-            "filament_flow_ratio",
+            "filament_flow_step_size",
             "filament_ids",
             "filament_is_support",
             "filament_loading_speed",
             "filament_loading_speed_start",
-            "filament_max_volumetric_speed",
-            "filament_minimal_purge_on_wipe_tower",
-            "filament_multitool_ramming",
-            "filament_multitool_ramming_flow",
-            "filament_multitool_ramming_volume",
             "filament_ramming_parameters",
             "filament_retract_before_wipe",
             "filament_retract_restart_extra",
             "filament_retract_restart_extra_toolchange",
             "filament_retract_when_changing_layer",
-            "filament_retraction_length",
             "filament_retraction_minimum_travel",
-            "filament_retraction_speed",
             "filament_settings_id",
             "filament_shrink",
             "filament_shrinkage_compensation_z",
@@ -391,23 +392,18 @@
             "filament_unloading_speed_start",
             "filament_vendor",
             "filament_wipe",
-            "filament_wipe_distance",
             "filament_z_hop",
-            "filament_z_hop_types",
             "full_fan_speed_layer",
             "hot_plate_temp",
             "hot_plate_temp_initial_layer",
             "idle_temperature",
             "internal_bridge_fan_speed",
             "ironing_fan_speed",
-            "nozzle_temperature",
-            "nozzle_temperature_initial_layer",
             "nozzle_temperature_range_high",
             "nozzle_temperature_range_low",
             "overhang_fan_speed",
             "overhang_fan_threshold",
             "pellet_flow_coefficient",
-            "pressure_advance",
             "reduce_fan_stop_start_freq",
             "required_nozzle_HRC",
             "slow_down_for_layer_cooling",
@@ -421,6 +417,43 @@
             "textured_cool_plate_temp_initial_layer",
             "textured_plate_temp",
             "textured_plate_temp_initial_layer"
+          ]
+        },
+        {
+          "selection": "default",
+          "group_size": 1,
+          "material_source_override": true,
+          "pad_with_schema_default": true,
+          "keys": [
+            "filament_volume_type"
+          ]
+        },
+        {
+          "selection": "default_or_group",
+          "group_size": 1,
+          "material_source_override": true,
+          "segment_lengths": "filament_flow_step_size",
+          "keys": [
+            "additional_cooling_fan_speed",
+            "enable_pressure_advance",
+            "fan_max_speed",
+            "fan_min_speed",
+            "filament_deretraction_speed",
+            "filament_flow_ratio",
+            "filament_flow_support",
+            "filament_max_volumetric_speed",
+            "filament_minimal_purge_on_wipe_tower",
+            "filament_multitool_ramming",
+            "filament_multitool_ramming_flow",
+            "filament_multitool_ramming_volume",
+            "filament_retract_length_toolchange",
+            "filament_retraction_length",
+            "filament_retraction_speed",
+            "filament_wipe_distance",
+            "filament_z_hop_types",
+            "nozzle_temperature",
+            "nozzle_temperature_initial_layer",
+            "pressure_advance"
           ]
         },
         {

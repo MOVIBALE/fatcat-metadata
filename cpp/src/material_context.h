@@ -34,6 +34,8 @@ struct MaterialFieldRule {
     bool material_source_override;
     std::string selection;
     std::size_t group_size;
+    std::string segment_lengths;
+    bool pad_with_schema_default;
 };
 
 struct SourceDialect {
@@ -61,6 +63,7 @@ public:
     bool copies_material(std::string_view key) const;
     void complete_defaults(nlohmann::json &project) const;
     const std::map<std::string, MaterialFieldRule, std::less<>> &rules() const { return rules_; }
+    void compose_profile_segments(nlohmann::json &profile) const;
     void record_profile(const nlohmann::json &profile, const std::string &name);
     MaterialLayout layout(const nlohmann::json &project, const std::string &key,
                           std::size_t count, bool broadcast = false,

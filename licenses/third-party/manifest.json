@@ -95,6 +95,7 @@
       "repository": "https://github.com/Snapmaker/OrcaSlicer",
       "release_tag": "v2.4.1",
       "source_commit": "bac6fd5c1e1c23ddf057cf6471ba4ed7ed621c4c",
+      "note": "Native profiles are copied from the official Snapmaker 02.03.04.05 preset update offered by Snapmaker Orca 2.4.1. The source commit identifies the application and its license.",
       "license_path": "LICENSE.txt",
       "license_file": "slicer-profiles/snapmaker-orca/LICENSE.txt",
       "license": "AGPL-3.0-only",

@@ -255,6 +255,89 @@ double largest(const json &value, double fallback = 0.0) {
     return values.empty() ? fallback : *std::max_element(values.begin(), values.end());
 }
 
+struct SnapmakerFlowColumn {
+    const json &values;
+    detail::MaterialLayout groups;
+
+    std::size_t width(std::size_t slot) const {
+        return groups.slots.empty() ? 1 : groups.slots[slot].size;
+    }
+
+    const json &at(std::size_t slot, std::size_t variant = 0) const {
+        if (!values.is_array() || values.empty()) return values;
+        if (groups.slots.empty()) return values[slot < values.size() ? slot : 0];
+        const auto group = groups.slots[slot];
+        return values[group.begin + (variant < group.size ? variant : 0)];
+    }
+};
+
+struct SnapmakerTowerVolumes {
+    double active_purge = 0.0;
+    double ramming = 0.0;
+    std::vector<double> tool_purge;
+};
+
+SnapmakerTowerVolumes snapmaker_tower_volumes(const json &project, const json &target, double prime) {
+    std::size_t count = 0;
+    for (const char *key : {"filament_settings_id", "filament_colour", "filament_ids",
+                            "filament_type", "filament_flow_step_size", "filament_volume_type"}) {
+        const auto values = project.find(key);
+        if (values != project.end() && values->is_array() && !values->empty()) {
+            count = values->size();
+            break;
+        }
+    }
+    const char *purge_key = "filament_minimal_purge_on_wipe_tower";
+    if (!count) return {largest(project.value(purge_key, json(nullptr))), 0.0, {}};
+
+    std::optional<detail::MaterialContext> materials;
+    if (project.contains("filament_flow_step_size")) materials = detail::MaterialContext::for_target(target);
+    const json missing;
+    const auto column = [&](const char *key) -> SnapmakerFlowColumn {
+        const auto found = project.find(key);
+        const auto &values = found == project.end() ? missing : *found;
+        if (!materials || !values.is_array() || values.empty()) return {values, {}};
+        return {values, materials->layout(project, key, count, true)};
+    };
+    const auto labels = column("filament_flow_support");
+    const auto purge = column(purge_key);
+    const auto flags = column("filament_multitool_ramming");
+    const auto flow = column("filament_multitool_ramming_flow");
+    const auto volume = column("filament_multitool_ramming_volume");
+    const auto modes = project.value("filament_volume_type", json::array());
+    const bool multitool = number(project.value("single_extruder_multi_material", json(true)), 1.0) == 0.0;
+    const bool global = number(project.value("enable_filament_ramming", json(true)), 1.0) != 0.0;
+
+    SnapmakerTowerVolumes result;
+    result.tool_purge.assign(count, prime);
+    std::size_t tool = 0;
+    for (std::size_t slot = 0; slot < count; ++slot) {
+        std::size_t variant = 0;
+        const auto width = labels.width(slot);
+        if (modes.is_array() && !modes.empty()) {
+            const auto mode = slot < modes.size() && modes[slot] == "high_flow" ? "high_flow" : "standard";
+            for (std::size_t i = 0; i < width; ++i) {
+                if (labels.at(slot, i) == mode) { variant = i; break; }
+            }
+        }
+        const double active = number(purge.at(slot, variant));
+        result.active_purge = std::max(result.active_purge, active);
+        result.tool_purge[slot] = std::max(result.tool_purge[slot], active);
+
+        // In 2.4.1 WipeTower2 uses the active value, but Print.cpp's
+        // effective_wipe_tower_volume also indexes the packed vector by tool ID.
+        // PresetBundle expands flat columns before that lookup. Only the first
+        // count packed rows are reachable by the tool-change path planner.
+        for (std::size_t i = 0; tool < count && i < width; ++i, ++tool)
+            result.tool_purge[tool] = std::max(result.tool_purge[tool], number(purge.at(slot, i)));
+
+        if (multitool && (global || (number(flags.at(slot, variant)) != 0.0 &&
+                                    number(flow.at(slot, variant), 10.0) > 0.0)))
+            result.ramming = std::max(result.ramming, number(volume.at(slot, variant), 10.0));
+    }
+    return result;
+}
+
 std::string lowercase(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
         return static_cast<char>(std::tolower(ch));
@@ -613,6 +696,21 @@ json project_layout(json project, const json &target,
     const auto change_volume = [&](const char *length_key) {
         return largest(value(length_key)) * std::acos(-1.0) * filament_diameter * filament_diameter / 4.0;
     };
+    double filament_change_volume = change_volume("filament_change_length");
+    std::vector<double> tool_purge_volumes;
+    bool reserve_full_cycle = placement_geometry.value("cyclic_toolchanges", false);
+    if (slicer == "SnapmakerOrca") {
+        auto volumes = snapmaker_tower_volumes(project, target, purge_volume);
+        purge_volume = std::max(purge_volume, volumes.active_purge);
+        filament_change_volume = std::max(filament_change_volume, volumes.ramming);
+        tool_purge_volumes = std::move(volumes.tool_purge);
+        // WipeTower2 sums the peak depth of each adhesion category. Their
+        // maxima can occur on different layers, requiring all N transition
+        // bands even when a single layer visits only N-1 new tools.
+        const auto categories = numbers(value("filament_adhesiveness_category"));
+        reserve_full_cycle |= std::adjacent_find(categories.begin(), categories.end(),
+            [](double a, double b) { return a != b; }) != categories.end();
+    }
     const auto brim_type = lowercase(trim(scalar_text(value("brim_type"))));
     const auto no_model_brim = brim_type == "no_brim" || brim_type == "none" || brim_type == "0";
     const auto tower_brim = number(value("prime_tower_brim_width"));
@@ -683,10 +781,11 @@ json project_layout(json project, const json &target,
         {"tower_brim_width", tower_brim},
         {"tower_brim_auto", tower_brim < 0.0},
         {"purge_volume", purge_volume},
-        {"filament_change_volume", change_volume("filament_change_length")},
+        {"tower_tool_purge_volumes", tool_purge_volumes},
+        {"filament_change_volume", filament_change_volume},
         {"nozzle_change_volume", hotend_tool_changes ? change_volume("filament_change_length_nc") : 0.0},
         {"tower_infill_spacing_ratio", std::max(0.01, infill_ratio)},
-        {"tower_cyclic_toolchanges", placement_geometry.value("cyclic_toolchanges", false)},
+        {"tower_cyclic_toolchanges", reserve_full_cycle},
         {"uses_rib_wall", uses_rib},
         {"tower_wall_types", wall_types},
         {"tower_rib_width", std::max(0.0, number(value(rib_width_key)))},
