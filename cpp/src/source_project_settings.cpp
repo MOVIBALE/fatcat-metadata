@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "fatcat/project_settings.h"
+#include "fatcat/wipe_tower.h"
 #include "difference_index.h"
 #include "filament_projection.h"
 #include "material_context.h"
@@ -374,6 +375,18 @@ json petg_value(const std::string &key, const json &current, const MaterialSelec
     return found == compatibility_values.end() ? json() : json(found->second);
 }
 
+bool unresolved_petg_edit(const std::string &key, const json &values, const MaterialSelection &selection) {
+    const auto needs_edit = [&](const json &current) {
+        const auto replacement = petg_value(key, current, selection);
+        if (replacement.is_null() || replacement == current) return false;
+        double before, after;
+        return native_vector_encoding(key) != NativeVectorEncoding::comma ||
+               !parse_finite_decimal_string(text(current), before) ||
+               !parse_finite_decimal_string(text(replacement), after) || before != after;
+    };
+    return values.empty() ? needs_edit(nullptr) : std::any_of(values.begin(), values.end(), needs_edit);
+}
+
 // Exact preset selections have already been projected. Only the legacy generated
 // PETG fallback changes values, within each output material's own variant group.
 void apply_projected_material_overrides(json &project, const json &source, const ProjectLayout &layout, const SlotPlan &plan,
@@ -385,12 +398,12 @@ void apply_projected_material_overrides(json &project, const json &source, const
     for (const auto &[key, field] : layout.fields) {
         if (field.domain != SlotDomain::material && field.domain != SlotDomain::variant &&
             field.domain != SlotDomain::unresolved) continue;
-        const auto &values = source.at(key);
+        const auto &values = layout.field_values(source, key);
         std::map<std::size_t, json> edits;
         for (std::size_t i = 0; i < selections.size(); ++i) {
             if (!selections[i].generates_petg()) continue;
-            // Even an identity plan needs a proven slot range for a generated PETG write.
-            if (field.domain == SlotDomain::unresolved && petg_value(key, nullptr, selections[i]).is_null()) continue;
+            // An identity plan can keep a uniform value. A real write needs proven slot indices.
+            if (field.domain == SlotDomain::unresolved && !unresolved_petg_edit(key, values, selections[i])) continue;
             const auto slot = plan.source_slots[i];
             const auto encoded = layout.range(key, slot);
             json group;

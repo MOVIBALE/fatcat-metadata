@@ -23,6 +23,8 @@ bool legacy_orca_slot_format(std::string_view version);
 bool legacy_orca_printer_option(std::string_view key);
 bool known_native_slicer(std::string_view slicer);
 bool known_native_field(std::string_view key);
+enum class NativeVectorEncoding { none, comma, strings };
+NativeVectorEncoding native_vector_encoding(std::string_view key);
 
 // The width of one device field in an exact native filament preset (or parent).
 // A user preset, an ambiguous native name or an unindexed release has no entry.

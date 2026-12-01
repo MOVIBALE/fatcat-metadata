@@ -946,6 +946,58 @@ void ownerless_orca_default_labels_follow_the_selected_slots() {
            "Orca's default variant label must cover both selected slots");
 }
 
+void native_string_vectors_and_aligned_thermal_edits() {
+    const std::string high = "nozzle_temperature_range_high", low = "nozzle_temperature_range_low";
+    auto source = two_slot_project();
+    add_two_variants(source);
+    source["nozzle_temperature"] = repeated(4, "210");
+    auto edit = native_selection(source, {0, 1});
+    edit["source_materials"][0]["material_type"] = "PETG";
+    edit["preserve_source_material_settings"] = false;
+    for (const auto &encoding : {std::string("225"), std::string("225, 225, 225, 225")}) {
+        source[high] = encoding;
+        auto known = edit;
+        known["source_slicer"] = "OrcaSlicer";
+        known["source_version"] = "2.5.1";
+        const auto result = compose(source, known);
+        expect(result.at(high) == json({"270", "270", "225", "225"}), "serialized upper limit must follow PETG variants");
+        expect_unresolved_field(source, edit, high);
+        auto future = edit;
+        future["source_slicer"] = "OrcaSlicer";
+        future["source_version"] = "2.5.2";
+        expect_unresolved_field(source, future, high);
+    }
+    for (const auto &value : {json::array({"270", "270"}), json("270, 270")}) {
+        source[high] = value;
+        source[low] = {"230", "230"};
+        auto result = compose(source, edit);
+        expect(result.at(high) == value && result.at(low) == source.at(low), "aligned thermal fields keep their encoding");
+        source[low] = "220,230";
+        expect_unresolved_field(source, edit, low);
+    }
+}
+
+void native_string_labels_and_nozzle_route_bounds() {
+    auto source = two_slot_project();
+    auto request = native_selection(source, {1});
+    request["source_slicer"] = "OrcaSlicer";
+    request["source_version"] = "2.5.1";
+    source["filament_extruder_variant"] = "Direct Drive Standard";
+    source["filament_nozzle_map"] = "1";
+    const auto selected = compose(source, request);
+    expect(selected.at("filament_extruder_variant") == json::array({"Direct Drive Standard"}) &&
+           selected.at("filament_nozzle_map") == json::array({"0"}), "short native string vectors must select slot two");
+    source["filament_nozzle_map"] = {"0", "9"};
+    expect_error([&] { compose(source, request); }, "filament_nozzle_map");
+    for (auto &[key, value] : source.items()) {
+        if (value.is_array() && value.size() == 2) value.erase(value.begin() + 1);
+    }
+    source["filament_nozzle_map"] = {"9"};
+    request = native_selection(source, {0});
+    request["source_slicer"] = "OrcaSlicer";
+    expect_error([&] { compose(source, request); }, "filament_nozzle_map");
+}
+
 void identity_petg_edits_require_resolved_temperature_limits() {
     auto source = two_slot_project();
     add_two_variants(source);
@@ -1130,6 +1182,8 @@ int main() {
         {"ownerless unknown Orca patch", ownerless_new_orca_patch_still_checks_ambiguous_axes},
         {"ownerless default variant", ownerless_orca_default_labels_follow_the_selected_slots},
         {"identity PETG thermal limits", identity_petg_edits_require_resolved_temperature_limits},
+        {"serialized thermal edits and aligned limits", native_string_vectors_and_aligned_thermal_edits},
+        {"serialized labels and nozzle bounds", native_string_labels_and_nozzle_route_bounds},
         {"Orca short variant prefixes", orca_short_variant_prefixes_match_explicit_tables},
         {"Orca zero nozzle route", orca_zero_nozzle_routing_matches_an_explicit_zero_per_slot},
         {"Orca CLI archive defaults", orca_cli_archive_defaults_follow_selected_slots},

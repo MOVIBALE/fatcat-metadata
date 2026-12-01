@@ -39,6 +39,7 @@ public:
                           const SourceDialect &source);
     bool native_variants() const { return native_variants_; }
     const MaterialLayout &ranges(const std::string &key) const;
+    const nlohmann::json &field_values(const nlohmann::json &project, const std::string &key) const;
     MaterialRange range(const std::string &key, std::size_t slot) const;
     nlohmann::json remap_components(const nlohmann::json &value,
                                     const std::vector<std::vector<std::size_t>> &outputs_by_source) const;
@@ -50,6 +51,7 @@ private:
     std::size_t target_slots_;
     bool native_variants_ = false;
     std::map<std::string, std::size_t> lengths_;
+    std::map<std::string, nlohmann::json> decoded_unresolved_;
 };
 
 std::string encode_device_widths(const std::string &key, const MaterialLayout &ranges);

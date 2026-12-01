@@ -225,7 +225,9 @@ to agree on each affected field's axis. An unindexed Orca version uses the
 axes shared by its indexed releases, including when the owner vector is absent.
 A selection that needs an ambiguous axis raises `ProjectValidationError`.
 This also applies to a PETG substitution that writes temperature limits while
-keeping the original slot order and count.
+keeping the original slot order and count. When every existing value of an
+unresolved field already meets the substitution, its original encoding is
+preserved. The diagnostic names the field that needs a change.
 
 A slot selection moves the material, its nozzle variants, its device settings
 and the corresponding rows and columns of every flush matrix together.
@@ -235,6 +237,10 @@ materials. A short label list keeps its prefix and gains the default variant for
 missing slots. A single nozzle route keeps its first value and adds zero for each
 remaining slot. The optional printer condition stays at the end of the machine
 compatibility group.
+Native slot vectors can also arrive as a JSON string. Orca uses commas for
+numeric vectors and semicolons for string lists, with quotes and escapes for
+embedded separators. The SDK decodes these before selecting slots. Physical
+nozzle routes are checked at every source position, including one-slot projects.
 Bambu 2.9.2 device width directories are rewritten for the output order.
 If a material overrides a device field, its parent's width no longer identifies
 that segment. With one unknown segment the SDK can use the remaining length.

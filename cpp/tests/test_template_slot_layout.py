@@ -771,6 +771,114 @@ class NativeSlotEncodingTests(unittest.TestCase):
                    "preserve_source_material_settings": petg is None, **options}
         return fatcat.compose_project_settings(source, request)["project_settings"]
 
+    def test_serialized_thermal_vectors_use_the_same_slot_axes(self):
+        high, temp = "nozzle_temperature_range_high", "nozzle_temperature"
+        source = {**self.base, **self.variants, temp: ["210"] * 4}
+        for encoded, rows in (("225", ["225"]), ("225, 226, 210, 211", ["225", "226", "210", "211"])):
+            for slots, edit in (((0, 1), 0), ((0, 1), 1), ((1, 0), 1), ((1,), None)):
+                with self.subTest(encoded=encoded, slots=slots, edit=edit):
+                    out = self.compose({**source, high: encoded}, slots, petg=edit, **self.orca)
+                    control = self.compose({**source, high: rows}, slots, petg=edit, **self.orca)
+                    self.assertEqual(out, control)
+                    if edit is not None:
+                        self.assertEqual(out[high][edit * 2:edit * 2 + 2], ["270", "270"])
+            for hints in ({}, {"source_slicer": "OrcaSlicer", "source_version": "2.5.2"}):
+                with self.subTest(encoded=encoded, hints=hints):
+                    with self.assertRaises(fatcat.ProjectValidationError) as error:
+                        self.compose({**source, high: encoded}, (0, 1), petg=1, **hints)
+                    self.assertEqual((error.exception.detail["field"], error.exception.detail["domain"]),
+                                     (high, "unresolved_slot_axis"))
+        ownerless = {**self.base, high: "225", temp: ["210", "210"]}
+        self.assertEqual(self.compose(ownerless, (0, 1), petg=0, **self.orca)[high], ["270", "225"])
+
+    def test_aligned_unresolved_limits_preserve_values_and_report_the_actual_edit(self):
+        high, low, temp = "nozzle_temperature_range_high", "nozzle_temperature_range_low", "nozzle_temperature"
+        future = {"source_slicer": "OrcaSlicer", "source_version": "2.5.2"}
+        for variants in ({}, self.variants):
+            width = 2 if variants else 1
+            for hints in ({}, future):
+                for mode in ("compact", "preserve"):
+                    opts = {**hints, "filament_slot_mode": mode}
+                    for slot in (0, 1):
+                        source = {**self.base, **variants, high: ["270"] * 2, low: ["230"] * 2,
+                                  temp: ["235"] * (2 * width), "hot_plate_temp": ["55", "60"],
+                                  "chamber_temperature": ["35", "40"]}
+                        with self.subTest(width=width, source=hints, mode=mode, slot=slot):
+                            out = self.compose(source, (0, 1), petg=slot, **opts)
+                            self.assertEqual(out[temp], [v for i in range(2) for v in ["255" if i == slot else "235"] * width])
+                            self.assertEqual(out["hot_plate_temp"], ["70", "60"] if slot == 0 else ["55", "70"])
+                            for field in (high, low, "chamber_temperature"):
+                                self.assertEqual(out[field], source[field])
+        for high_value in (["270"], ["270", "270"], "270", "270, 270", [270, 270]):
+            source = {**self.base, high: high_value, low: ["230", "230"], temp: ["235", "235"]}
+            with self.subTest(high_value=high_value):
+                self.assertEqual(self.compose(source, (0, 1), petg=0, **future)[high], high_value)
+                with self.assertRaises(fatcat.ProjectValidationError) as error:
+                    self.compose({**source, low: "220,230"}, (0, 1), petg=0, **future)
+                self.assertEqual((error.exception.detail["field"], error.exception.detail["domain"]),
+                                 (low, "unresolved_slot_axis"))
+        for field in ("bed_temperature", "bed_temperature_initial_layer"):
+            for values in (["70", "70"], "70,70"):
+                with self.subTest(field=field, values=values):
+                    out = self.compose({**self.base, field: values}, (0, 1), petg=1, **future)
+                    self.assertEqual(out[field], values)
+        # Bambu's scalar note can start with a quote even when it is not an Orca string list.
+        notes = '"Unfinished note'
+        self.assertEqual(self.compose({**self.base, "filament_notes": notes}, (0, 1), petg=0)["filament_notes"], notes)
+
+    def test_serialized_variant_labels_and_routes_follow_the_native_field_type(self):
+        label, other = VARIANTS[:2]
+        route = "filament_nozzle_map"
+        source = {**self.base, "printer_settings_id": "Machine, A; B"}
+        for field, encoded, rows in ((VARIANT_NAMES, label, [label]),
+                (VARIANT_NAMES, label + ";" + other, [label, other]),
+                (VARIANT_NAMES, '"Label, A; B";"C\\"D"', ["Label, A; B", 'C"D']),
+                (OWNERS, "1,2", ["1", "2"]), (route, "1", ["1"]), (route, "0", ["0"]),
+                (route, "1,0", ["1", "0"])):
+            for slots in ((0, 1), (1,), (1, 0)):
+                with self.subTest(field=field, encoded=encoded, slots=slots):
+                    actual = self.compose({**source, field: encoded}, slots, **self.orca)
+                    self.assertEqual(actual, self.compose({**source, field: rows}, slots, **self.orca))
+                    self.assertEqual(actual["printer_settings_id"], source["printer_settings_id"])
+                    if field == route and slots == (1,):
+                        self.assertEqual(actual[field], ["0"])
+        for bad in ('"unclosed', '"A"junk', 'A;""'):
+            with self.subTest(bad=bad):
+                with self.assertRaises(fatcat.ProjectValidationError) as error:
+                    self.compose({**source, VARIANT_NAMES: bad}, (0, 1), **self.orca)
+                self.assertEqual(error.exception.detail["field"], VARIANT_NAMES)
+        native = {**source, "version": "2.5.1", OWNERS: ["1", "2"]}
+        self.assertEqual(self.compose({**native, VARIANT_NAMES: label}, (1,)),
+                         self.compose({**native, VARIANT_NAMES: [label]}, (1,)))
+
+    def test_invalid_nozzle_routes_are_rejected_at_every_source_position(self):
+        field = "filament_nozzle_map"
+        for slots, route in ((1, ["9"]), (1, "9"), (1, 9), (2, ["9"]), (2, ["9", "0"]),
+                             (2, ["0", "9"]), (2, "0,9")):
+            source = {k: v[:slots] if isinstance(v, list) else v for k, v in self.base.items()}
+            with self.subTest(count=slots, route=route):
+                with self.assertRaises(fatcat.ProjectValidationError) as error:
+                    self.compose({**source, field: route}, (0,), **self.orca)
+                self.assertEqual((error.exception.detail["kind"], error.exception.detail["field"]),
+                                 ("template_layout_error", field))
+                zero = self.compose({**source, field: ["0"] * slots}, (0,), **self.orca)
+                self.assertEqual(zero[field], ["0"])
+
+    def test_readers_share_the_decoded_slot_data_and_preserve_raw_settings(self):
+        raw = {**self.base, "filament_settings_id": '"A, B";C', "filament_colour": "#112233;#445566",
+               VARIANT_NAMES: VARIANTS[0], "filament_nozzle_map": "1,0"}
+        full = {**raw, "filament_settings_id": ["A, B", "C"], "filament_colour": self.base["filament_colour"],
+                VARIANT_NAMES: [VARIANTS[0]], "filament_nozzle_map": ["1", "0"]}
+        selector = json.dumps({**self.target, **self.orca})
+        source = json.dumps(raw)
+        info = json.loads(fatcat.read_source_metadata(source, "<config/>", selector))
+        control = json.loads(fatcat.read_source_metadata(json.dumps(full), "<config/>", selector))
+        self.assertEqual(info["project_settings"], raw)
+        self.assertEqual(info["slots"], control["slots"])
+        self.assertEqual(info["layout"], control["layout"])
+        self.assertEqual(json.loads(fatcat.read_project_material_slots(source, "<config/>", selector)), info["slots"])
+        self.assertEqual(json.loads(fatcat.read_project_layout(source, selector)), info["layout"])
+
     def test_identity_petg_edits_require_proven_thermal_axes(self):
         temp, low, high = "nozzle_temperature", "nozzle_temperature_range_low", "nozzle_temperature_range_high"
         unknown = {"source_slicer": "OrcaSlicer", "source_version": "2.5.2"}

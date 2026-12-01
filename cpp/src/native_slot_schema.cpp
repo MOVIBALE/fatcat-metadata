@@ -136,6 +136,14 @@ bool known_native_field(View key) {
     return lookup_name(fields, key) != nullptr;
 }
 
+NativeVectorEncoding native_vector_encoding(View key) {
+    if (std::binary_search(std::begin(strings_slot_vectors), std::end(strings_slot_vectors), key))
+        return NativeVectorEncoding::strings;
+    if (std::binary_search(std::begin(comma_slot_vectors), std::end(comma_slot_vectors), key))
+        return NativeVectorEncoding::comma;
+    return NativeVectorEncoding::none;
+}
+
 NativeSlotDomain native_slot_domain(View slicer, View version, View key) {
     const auto release = release_index(slicer, version);
     const auto *field = lookup_name(fields, key);
