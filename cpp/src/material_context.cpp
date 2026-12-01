@@ -21,8 +21,11 @@ std::optional<MaterialLayout> segmented_layout(const nlohmann::json &steps,
         const auto parsed = std::from_chars(text.data(), end, width);
         if (parsed.ec != std::errc{} || parsed.ptr != end || !width) return std::nullopt;
         if (steps.size() == 1 && count > 1 && width != 1) return std::nullopt;
-        // The native writer can save a shared standard-flow default as a singleton.
-        if (values == 1 && width == 1) {
+        // PresetBundle splits each option independently. A flat column has one
+        // entry per spool even when another column carries all its flow modes.
+        if (values == count) width = 1;
+        if (values == 1 && count > 1) {
+            if (width != 1) return std::nullopt;
             result.slots.push_back({0, 1});
         } else {
             if (width > values - offset) return std::nullopt;

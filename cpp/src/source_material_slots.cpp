@@ -255,51 +255,73 @@ double largest(const json &value, double fallback = 0.0) {
     return values.empty() ? fallback : *std::max_element(values.begin(), values.end());
 }
 
-// Snapmaker indexes each tool's ramming settings through its selected flow
-// variant. A disabled high-flow row must not enlarge a standard-flow tower.
-double snapmaker_ramming_volume(const json &project, const json &target) {
-    if (number(project.value("single_extruder_multi_material", json(true)), 1.0) != 0.0) return 0.0;
-    const auto ids = project.value("filament_settings_id", json::array());
-    if (!ids.is_array() || ids.empty()) return 0.0;
+struct SnapmakerTowerVolumes {
+    double minimum_purge = 0.0;
+    double ramming = 0.0;
+};
+
+SnapmakerTowerVolumes snapmaker_tower_volumes(const json &project, const json &target) {
+    std::size_t count = 0;
+    for (const char *key : {"filament_settings_id", "filament_colour", "filament_ids",
+                            "filament_type", "filament_flow_step_size", "filament_volume_type"}) {
+        const auto values = project.find(key);
+        if (values != project.end() && values->is_array() && !values->empty()) {
+            count = values->size();
+            break;
+        }
+    }
+    const char *purge_key = "filament_minimal_purge_on_wipe_tower";
+    if (!count) return {largest(project.value(purge_key, json(nullptr))), 0.0};
+
+    // PresetBundle splits each project column before WipeTower2 reads the
+    // active variant. A flat column has a single value for each spool.
+    std::optional<detail::MaterialContext> materials;
+    if (project.contains("filament_flow_step_size")) materials = detail::MaterialContext::for_target(target);
+    const auto ranges = [&](const char *key, const json &values) -> detail::MaterialLayout {
+        if (!materials || !values.is_array() || values.empty()) return {};
+        return materials->layout(project, key, count, true);
+    };
+    std::vector<std::size_t> variants(count, 0);
     const auto modes = project.value("filament_volume_type", json::array());
     const auto labels = project.value("filament_flow_support", json::array());
-    const auto flags = project.value("filament_multitool_ramming", json(false));
-    const auto flow = project.value("filament_multitool_ramming_flow", json(10.0));
-    const auto volume = project.value("filament_multitool_ramming_volume", json(10.0));
-    const bool global = number(project.value("enable_filament_ramming", json(true)), 1.0) != 0.0;
-    const auto at = [](const json &values, std::size_t index, double fallback) {
-        if (!values.is_array() || values.empty()) return number(values, fallback);
-        return number(values.at(index < values.size() ? index : 0), fallback);
+    const auto groups = ranges("filament_flow_support", labels);
+    if (modes.is_array() && !modes.empty()) {
+        for (std::size_t slot = 0; slot < groups.slots.size(); ++slot) {
+            const auto group = groups.slots[slot];
+            const auto mode = slot < modes.size() && modes[slot] == "high_flow" ? "high_flow" : "standard";
+            for (std::size_t i = 0; i < group.size; ++i) {
+                if (labels[group.begin + i] == mode) { variants[slot] = i; break; }
+            }
+        }
+    }
+    const auto active_values = [&](const char *key, double fallback) {
+        const auto values = project.value(key, json(nullptr));
+        std::vector<double> active(count, number(values, fallback));
+        if (!values.is_array() || values.empty()) return active;
+        const auto column = ranges(key, values);
+        for (std::size_t slot = 0; slot < count; ++slot) {
+            std::size_t row = slot < values.size() ? slot : 0;
+            if (!column.slots.empty()) {
+                const auto group = column.slots[slot];
+                row = group.begin + (variants[slot] < group.size ? variants[slot] : 0);
+            }
+            active[slot] = number(values[row], fallback);
+        }
+        return active;
     };
-    detail::MaterialLayout groups;
-    if (project.contains("filament_flow_step_size")) {
-        // A native default may be shared by all slots. Use the widest declared
-        // axis so a singleton label does not collapse per-tool values.
-        const char *axis = nullptr;
-        std::size_t width = 0;
-        for (const char *key : {"filament_flow_support", "filament_multitool_ramming",
-                                "filament_multitool_ramming_flow", "filament_multitool_ramming_volume"}) {
-            const auto field = project.find(key);
-            if (field != project.end() && field->is_array() && field->size() > width) {
-                axis = key;
-                width = field->size();
-            }
-        }
-        if (axis) groups = detail::MaterialContext::for_target(target).layout(project, axis, ids.size(), true);
+
+    const auto purge = active_values(purge_key, 0.0);
+    SnapmakerTowerVolumes result{*std::max_element(purge.begin(), purge.end()), 0.0};
+    if (number(project.value("single_extruder_multi_material", json(true)), 1.0) != 0.0) return result;
+    const bool global = number(project.value("enable_filament_ramming", json(true)), 1.0) != 0.0;
+    const auto flags = active_values("filament_multitool_ramming", 0.0);
+    const auto flow = active_values("filament_multitool_ramming_flow", 10.0);
+    const auto volume = active_values("filament_multitool_ramming_volume", 10.0);
+    for (std::size_t slot = 0; slot < count; ++slot) {
+        if (global || (flags[slot] != 0.0 && flow[slot] > 0.0))
+            result.ramming = std::max(result.ramming, volume[slot]);
     }
-    double peak = 0.0;
-    for (std::size_t slot = 0; slot < ids.size(); ++slot) {
-        const auto range = groups.slots.empty() ? detail::MaterialRange{slot, 1} : groups.slots.at(slot);
-        auto row = range.begin;
-        if (modes.is_array() && slot < modes.size() && labels.is_array()) {
-            for (std::size_t i = range.begin; i < range.begin + range.size && i < labels.size(); ++i) {
-                if (labels[i] == modes[slot]) { row = i; break; }
-            }
-        }
-        if (global || (at(flags, row, 0.0) != 0.0 && at(flow, row, 10.0) > 0.0))
-            peak = std::max(peak, at(volume, row, 10.0));
-    }
-    return peak;
+    return result;
 }
 
 std::string lowercase(std::string value) {
@@ -663,8 +685,9 @@ json project_layout(json project, const json &target,
     double filament_change_volume = change_volume("filament_change_length");
     bool reserve_full_cycle = placement_geometry.value("cyclic_toolchanges", false);
     if (slicer == "SnapmakerOrca") {
-        purge_volume = std::max(purge_volume, largest(value("filament_minimal_purge_on_wipe_tower")));
-        filament_change_volume = std::max(filament_change_volume, snapmaker_ramming_volume(project, target));
+        const auto active = snapmaker_tower_volumes(project, target);
+        purge_volume = std::max(purge_volume, active.minimum_purge);
+        filament_change_volume = std::max(filament_change_volume, active.ramming);
         // WipeTower2 sums the peak depth of each adhesion category. Their
         // maxima can occur on different layers, requiring all N transition
         // bands even when a single layer visits only N-1 new tools.
