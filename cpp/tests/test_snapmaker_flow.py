@@ -106,6 +106,34 @@ class SnapmakerFlowTests(unittest.TestCase):
         self.assertEqual(layout["purge_volume"], 80)
         self.assertEqual(layout["tower_tool_purge_volumes"], [80, 80])
 
+    def test_shared_per_spool_and_per_flow_purge_have_the_same_layout(self):
+        self.assertEqual(self.project["filament_flow_step_size"], ["2", "1"])
+        for values in ([75], [75, 75], [75, 75, 75]):
+            for mode in ("standard", "high_flow"):
+                with self.subTest(values=values, mode=mode):
+                    layout = self.layout(**{PURGE: values, "filament_volume_type": [mode, "standard"]})
+                    self.assertEqual(layout["purge_volume"], 75)
+                    self.assertEqual(layout["tower_tool_purge_volumes"], [75, 75])
+
+    def test_shared_per_spool_and_per_flow_purge_follow_the_selected_spools(self):
+        for values in ([75], [75, 75], [75, 75, 75]):
+            source = {**self.project, PURGE: values}
+            for order in ([0, 1], [1, 0], [0], [1]):
+                with self.subTest(values=values, order=order):
+                    result = self.select(source, order)
+                    steps = [source["filament_flow_step_size"][i] for i in order]
+                    self.assertEqual(result["filament_flow_step_size"], steps)
+                    expected_ids = [source["filament_settings_id"][i] for i in order]
+                    self.assertEqual(result["filament_settings_id"], expected_ids)
+                    rows = sum(map(int, steps)) if len(values) == 3 else len(order)
+                    self.assertEqual(result[PURGE], [75] * rows)
+
+    def test_shared_purge_still_validates_every_declared_step(self):
+        for invalid in ("0", "-1", "1.5", "invalid"):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, PURGE):
+                self.layout(**{PURGE: [75], "filament_flow_support": [],
+                               "filament_flow_step_size": ["2", invalid]})
+
     def test_missing_choice_defaults_to_standard_in_declared_order(self):
         fields = {
             "filament_flow_step_size": ["1", "2"],
