@@ -595,7 +595,7 @@ def _write_tree(stage: Path, rows: list[dict[str, Any]], roots: dict[str, Path],
 
     copied_files = sorted(
         path.relative_to(stage).as_posix()
-        for path in profiles_output.rglob("*.json")
+        for path in profiles_output.rglob("*") if path.is_file()
     )
     index = {
         "schema_version": 1,
@@ -717,7 +717,9 @@ def sync(application_roots: dict[str, Path], *, dry_run: bool = False,
                 previous = OUTPUT_DIR / path
                 if previous.is_file() and previous.resolve().is_relative_to(OUTPUT_DIR.resolve()):
                     previous.unlink()
-        for path in (stage / "profiles").rglob("*.json"):
+        for path in (stage / "profiles").rglob("*"):
+            if not path.is_file():
+                continue
             relative = path.relative_to(stage).as_posix()
             destination = OUTPUT_DIR / relative
             destination.parent.mkdir(parents=True, exist_ok=True)

@@ -74,6 +74,13 @@ class P3CNativeSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(fatcat.ProjectValidationError, "8 material slots for 7 physical tools"):
             fatcat.compose_project_settings(overflow)
 
+    def test_generic_petg_uses_native_fin_temperature_default_beside_pla(self):
+        mixed = request(kinds=["PLA", "PETG"])
+        mixed["source_materials"][1]["native_filament_profile_name"] = "Generic PETG @BBL P3C"
+        project = fatcat.compose_project_settings(mixed)["project_settings"]
+        self.assertEqual(project["nozzle_temperature"], ["220", "220", "255", "255"])
+        self.assertEqual(project["fins_extrude_safe_temp"][-1], "0")
+
     def test_manual_head_mapping_and_shared_coating_leave_material_settings_intact(self):
         selected = request(kinds=["PLA"] * 7)
         project = fatcat.compose_project_settings(selected)["project_settings"]

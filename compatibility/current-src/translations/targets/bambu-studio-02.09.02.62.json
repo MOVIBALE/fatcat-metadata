@@ -2587,6 +2587,9 @@
           ],
           "pre_start_fan_time": [
             "0"
+          ],
+          "fins_extrude_safe_temp": [
+            "0"
           ]
         }
       },
