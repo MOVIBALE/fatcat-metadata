@@ -805,6 +805,8 @@ ManualPlateMaps manual_plate_maps(const json &request, json &project, const std:
     }
     const auto tool_capacity = detail::hotend_tool_capacity(project);
     const auto head_count = tool_capacity.value_or(nozzles.size());
+    const auto installed = tool_capacity ? detail::installed_hotend_volumes(project, *tool_capacity)
+                                         : std::map<std::size_t, std::size_t>{};
     ManualPlateMaps result;
     json nozzle_map = json::array();
     json volume_map = json::array();
@@ -818,14 +820,17 @@ ManualPlateMaps manual_plate_maps(const json &request, json &project, const std:
         result.extruders += tool_capacity ? "1" : id_text(head.get<std::uint64_t>());
         if (tool_capacity) {
             const auto slot = head.get<std::size_t>() - 1;
-            const auto &types = required_array(project, "extruder_nozzle_volume_type", "project settings");
-            if (types.size() != *tool_capacity) invalid("extruder nozzle volume types must cover each installed tool");
-            // Bambu PrintConfig.hpp serializes NozzleVolumeType in this order.
-            static const std::vector<std::string> names = {
-                "Standard", "High Flow", "Hybrid", "TPU High Flow", "TPU285", "E3D High Flow"};
-            const auto it = std::find(names.begin(), names.end(), types.at(slot));
-            if (it == names.end()) invalid("unknown installed Bambu nozzle volume type");
-            const auto volume = std::to_string(it - names.begin());
+            const auto it = installed.find(slot);
+            if (it == installed.end()) {
+                json heads = json::array();
+                for (const auto &tool : installed) heads.push_back(tool.first + 1);
+                const auto material_slot = nozzle_map.size() + 1;
+                const json detail = {{"kind", "hotend_not_installed"}, {"field", "plate.filament_maps"},
+                    {"material_slot", material_slot}, {"requested_head", slot + 1}, {"installed_heads", heads}};
+                throw MetadataComponentsError("physical head " + std::to_string(slot + 1) +
+                    " requested for material slot " + std::to_string(material_slot) + " is not installed", detail.dump());
+            }
+            const auto volume = std::to_string(it->second);
             nozzle_map.push_back(std::to_string(slot));
             volume_map.push_back(volume);
             if (!result.volumes.empty()) result.volumes.push_back(' ');

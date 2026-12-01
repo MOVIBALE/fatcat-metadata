@@ -881,14 +881,13 @@ json compose_builtin_project(const json &input_request, const json &canonical,
 
     json project = std::move(plate_project);
     project.update(material_settings);
-    if (tool_capacity) {
-        // Bambu's offline slicer requires a count and a volume type for every
-        // tool. The hardware preset declares either one common type or a list
-        // of slot defaults. nozzle_volume is a separate numeric parameter.
+    if (tool_capacity && !project.contains("extruder_nozzle_count")) {
+        // Offline machine presets without inventory start with every slot populated.
+        // The preset declares one common volume type or a default per physical slot.
         const auto &types = machine.at("default_nozzle_volume_type");
         if (!types.is_array() || (types.size() != 1 && types.size() != *tool_capacity))
             invalid("native nozzle volume defaults do not match tool capacity");
-        project["extruder_nozzle_count"] = machine.at("extruder_max_nozzle_count");
+        project["extruder_nozzle_count"] = json::array({std::to_string(*tool_capacity)});
         project["extruder_nozzle_volume_type"] = types.size() == 1 ?
             json(json::array_t(*tool_capacity, types.front())) : types;
         project["extruder_nozzle_diameter"] = json::array_t(*tool_capacity, machine.at("nozzle_diameter").front());

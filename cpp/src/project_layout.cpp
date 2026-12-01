@@ -4,9 +4,11 @@
 #include <array>
 #include <charconv>
 #include <functional>
+#include <limits>
 #include <numeric>
 
 #include "difference_index.h"
+#include "fatcat/metadata_components.h"
 #include "native_slot_schema.h"
 
 namespace fatcat::detail {
@@ -329,10 +331,46 @@ MaterialLayout device_ranges(const json &project, const SourceDialect &source,
 std::optional<std::size_t> hotend_tool_capacity(const json &project) {
     const auto mode = project.find("handle_hotend_as_extruder");
     if (mode == project.end() || !(*mode == "1" || *mode == true || *mode == 1)) return {};
+    const auto diameters = project.find("nozzle_diameter");
+    if (diameters == project.end() || length(*diameters) != 1) return {};
     const auto counts = project.find("extruder_max_nozzle_count");
-    if (counts == project.end() || !counts->is_array() || counts->size() != 1) return {};
-    const auto count = native_index(counts->front());
-    return count && *count > 1 ? count : std::nullopt;
+    if (counts == project.end() || !counts->is_array()) return {};
+    std::size_t capacity = 0;
+    for (const auto &count : *counts) capacity = std::max(capacity, native_index(count).value_or(0));
+    return capacity > 1 ? std::optional(capacity) : std::nullopt;
+}
+
+std::map<std::size_t, std::size_t> installed_hotend_volumes(const json &project, std::size_t capacity) {
+    const auto counts = project.find("extruder_nozzle_count");
+    if (counts == project.end() || !counts->is_array() || counts->empty())
+        throw MetadataComponentsError("extruder_nozzle_count must specify the installed hotend count");
+    std::size_t total = 0;
+    for (const auto &value : *counts) {
+        const auto count = native_index(value);
+        if (!count || *count > std::numeric_limits<std::size_t>::max() - total)
+            throw MetadataComponentsError("extruder_nozzle_count must contain valid non-negative counts");
+        total += *count;
+    }
+    const auto types = project.find("extruder_nozzle_volume_type");
+    if (types == project.end() || !types->is_array() || types->size() != total)
+        throw MetadataComponentsError("extruder_nozzle_volume_type must have one entry per installed hotend");
+    const auto slots = project.find("extruder_nozzle_slot");
+    // MultiNozzleUtils uses dense inventory order unless every record has an explicit slot.
+    const bool explicit_slots = slots != project.end() && slots->is_array() && slots->size() == total;
+    constexpr std::array<std::string_view, 6> names = {
+        "Standard", "High Flow", "Hybrid", "TPU High Flow", "TPU285", "E3D High Flow"};
+    std::map<std::size_t, std::size_t> installed;
+    for (std::size_t row = 0; row < total; ++row) {
+        const auto slot = explicit_slots ? native_index(slots->at(row)) : std::optional(row);
+        if (!slot || *slot >= capacity)
+            throw MetadataComponentsError("extruder_nozzle_slot is outside the physical hotend range");
+        const auto &type = types->at(row);
+        if (!type.is_string()) throw MetadataComponentsError("unknown installed Bambu nozzle volume type");
+        const auto it = std::find(names.begin(), names.end(), type.get_ref<const std::string &>());
+        if (it == names.end()) throw MetadataComponentsError("unknown installed Bambu nozzle volume type");
+        installed[*slot] = static_cast<std::size_t>(it - names.begin());
+    }
+    return installed;
 }
 
 bool allows_uniform_short_variant(std::string_view key, const json &value) {

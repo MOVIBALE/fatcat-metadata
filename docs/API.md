@@ -299,21 +299,41 @@ fields; each object's `model_index` follows the final one-based build order,
 with source XML, part/slot mappings and actual placement.
 
 For Bambu Studio, set `plate.filament_maps` to assign a physical print head
-to every final material slot, including unused slots. Each entry is an integer
-from 1 through the physical head count. On a single-extruder hotend changer,
-`extruder_max_nozzle_count` supplies that count (seven on P3C). The SDK writes
-`Nozzle Manual`, a one-based extruder map and a zero-based `filament_nozzle_map`.
+to every final material slot, including unused slots. Head IDs start at 1 and
+may repeat. On P3C, `extruder_max_nozzle_count` sets the upper bound of 7.
+`extruder_nozzle_count` gives the installed count. Each inventory entry pairs
+its zero-based `extruder_nozzle_slot` with its `extruder_nozzle_volume_type`.
+Without a complete slot list, entries occupy consecutive slots starting at 0.
+The SDK writes `Nozzle Manual`, logical extruder 1, the physical slots in
+`filament_nozzle_map` and their volume types in the project and plate maps.
+Selecting an uninstalled head raises `ProjectValidationError` with
+`detail.kind` set to `hotend_not_installed`.
 For an X2D with red, yellow, blue, black and white slots in that order,
 `[1, 1, 1, 2, 1]` assigns black to head 2. The SDK writes `Manual` and
 `1 1 1 2 1` to the plate in `Metadata/model_settings.config`. On a merge,
 the array follows the final output slot order and overrides the first source
 plate's routing. Omit the array to retain the target's usual plate settings.
 
-Bambu Studio 支持用 `plate.filament_maps` 指定每个最终材料槽对应的物理喷头。
-按输出槽位顺序填写整数，包含未使用的槽位。喷头编号从 1 开始，上限为工程的物理喷头数。单挤出机换头机型使用
-`extruder_max_nozzle_count`，P3C 上限为 7。P3C 的 `filament_nozzle_map` 从 0 开始。以红、黄、蓝、黑、白五槽的 X2D 为例，
+Bambu Studio 支持用 `plate.filament_maps` 为每个最终材料槽指定物理喷头，包括未使用的材料槽。
+喷头编号从 1 开始，多个材料槽可以共用一把喷头。P3C 的 `extruder_max_nozzle_count` 指定编号上限 7，
+`extruder_nozzle_count` 指定实装数量。每条库存记录用 `extruder_nozzle_slot` 标出从 0 开始的物理槽位，
+用同一条记录的 `extruder_nozzle_volume_type` 指定容积类型。槽位表不完整时，从 0 起按记录顺序连续编号。
+SDK 写入 `Nozzle Manual`、逻辑挤出机 1、物理槽位表 `filament_nozzle_map` 及工程和打印盘的容积类型表。
+选择未安装的喷头时，`ProjectValidationError` 的 `detail.kind` 为 `hotend_not_installed`。
+以红、黄、蓝、黑、白五槽的 X2D 为例，
 `[1, 1, 1, 2, 1]` 表示黑料用 2 号喷头，其余用 1 号。合并时传入该数组会覆盖
 首个来源打印盘上的映射。省略该字段沿用原有打印盘设置。
+
+With Bambu Studio 02.09.02.62, P3C CLI slicing follows `filament_nozzle_map`.
+The desktop application omits the plate-level physical nozzle table when saving an
+unsliced 3MF, including after manual grouping. On reopening the project, the
+grouping dialog defaults to head 1. Reassign the AMS and fixed groups before
+slicing in the desktop application. Bambu Studio sets the order within the fixed group.
+
+Bambu Studio 02.09.02.62 的 CLI 对 P3C 按 `filament_nozzle_map` 实际切片。
+桌面版保存未切片 3MF 时未写入打印盘级物理喷嘴表，手动分组后另存的原厂工程也如此。
+重开工程时，分组弹窗默认将材料放回 1 号喷头。在桌面版切片前需重新分配 AMS 组和固定组，
+固定组内的顺序由 Bambu Studio 排定。
 
 The [minimal example](../cpp/examples/python_neroued_consumer/minimal.py)
 shows the three integration steps without the complete CLI's options. The

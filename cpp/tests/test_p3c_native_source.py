@@ -19,7 +19,86 @@ def request(diameter="0.4", kinds=("PLA",)):
     }
 
 
+def inventory_model_requests(project):
+    single = model_request("BambuStudio", "02.09.02.62")
+    single["parts"][1]["material_index"] = 1
+    parts = fatcat.compose_model_metadata(project, single)["parts"]
+    source_xml = next(p["content"] for p in parts if p["role"] == "model_settings")
+    merged = {key: single[key] for key in ("slicer_id", "application_version", "plate", "component_inputs")}
+    merged["objects"] = [{
+        "model_index": i + 1, "assembly_id": 8 + i, "source_assembly_id": 7,
+        "instance_id": "0", "identify_id": str(i + 1), "face_count": 12,
+        "parts": [{"part_id": 100 + i, "source_part_id": part["part_id"]}],
+        "source_slot_output_indexes": [0, 1], "source_model_settings_xml": source_xml,
+        "source_root_metadata": {"Application": "BambuStudio-02.09.02.62"},
+        "transform": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], "offset_mm": [0, 0, 0],
+    } for i, part in enumerate(single["parts"])]
+    return {"single": single, "merged": merged}
+
+
 class P3CNativeSourceTests(unittest.TestCase):
+    def test_manual_maps_follow_installed_physical_slots(self):
+        base = fatcat.compose_project_settings(request("0.6", ("PLA", "PLA")))["project_settings"]
+        standard, high = "Standard", "High Flow"
+        for slots, types, heads, expected in (
+            (["6", "0", "1", "2", "3", "4", "5"], [high] + [standard] * 6, [7, 1], ["1", "0"]),
+            (["0", "6"], [standard, standard], [7, 1], ["0", "0"]),
+            (["0", "6"], [standard, high], [1, 1], ["0", "0"]),
+            (["6"], [high], [7, 7], ["1", "1"]),
+            # The native inventory parser assigns records in order, including repeated slot IDs.
+            (["6", "0", "6"], [standard, standard, high], [7, 1], ["1", "0"]),
+            (None, [high, standard], [2, 1], ["0", "1"]),
+            (["6"], [high, standard], [2, 1], ["0", "1"]),
+        ):
+            project = {**base, "extruder_nozzle_count": [str(len(types))],
+                       "extruder_nozzle_volume_type": types, "extruder_nozzle_diameter": ["0.6"] * len(types)}
+            if slots is None:
+                project.pop("extruder_nozzle_slot", None)
+            else:
+                project["extruder_nozzle_slot"] = slots
+            for path, model in inventory_model_requests(project).items():
+                with self.subTest(path=path, slots=slots, heads=heads):
+                    model = {**model, "plate": {**model["plate"], "filament_maps": heads}}
+                    parts = {p["role"]: p["content"] for p in fatcat.compose_model_metadata(project, model)["parts"]
+                             if "content" in p}
+                    written = json.loads(parts["project_settings"])
+                    self.assertEqual(written["filament_nozzle_map"], [str(h - 1) for h in heads])
+                    self.assertEqual(written["filament_volume_map"], expected)
+                    self.assertEqual(written["filament_map"], ["1", "1"])
+                    plate = ElementTree.fromstring(parts["model_settings"]).find("plate")
+                    for key, value in (("filament_map_mode", "Nozzle Manual"), ("filament_maps", "1 1"),
+                                       ("filament_volume_maps", " ".join(expected))):
+                        self.assertEqual([m.get("value") for m in plate.findall(f"metadata[@key='{key}']")], [value])
+
+    def test_uninstalled_physical_head_reports_the_material_and_inventory(self):
+        project = fatcat.compose_project_settings(request("0.2", ("PLA", "PLA")))["project_settings"]
+        project.update(extruder_nozzle_count=["2"], extruder_nozzle_slot=["0", "6"],
+                       extruder_nozzle_volume_type=["Standard"] * 2, extruder_nozzle_diameter=["0.2"] * 2)
+        for path, model in inventory_model_requests(project).items():
+            model = {**model, "plate": {**model["plate"], "filament_maps": [7, 2]}}
+            for encoding in ("dict", "json"):
+                with self.subTest(path=path, encoding=encoding):
+                    args = (project, model) if encoding == "dict" else (json.dumps(project), json.dumps(model))
+                    with self.assertRaises(fatcat.ProjectValidationError) as exc:
+                        fatcat.compose_model_metadata(*args)
+                    detail = exc.exception.detail
+                    self.assertEqual(detail["kind"], "hotend_not_installed")
+                    self.assertEqual(detail["field"], "plate.filament_maps")
+                    self.assertEqual(detail["material_slot"], 2)
+                    self.assertEqual(detail["requested_head"], 2)
+                    self.assertEqual(detail["installed_heads"], [1, 7])
+
+    def test_inventory_records_must_match_installed_count_and_physical_capacity(self):
+        project = fatcat.compose_project_settings(request("0.4", ("PLA", "PLA")))["project_settings"]
+        model = inventory_model_requests(project)["single"]
+        model["plate"]["filament_maps"] = [1, 1]
+        for fields, expected in (
+            ({"extruder_nozzle_count": ["2"]}, "extruder_nozzle_volume_type"),
+            ({"extruder_nozzle_slot": ["7", "0", "1", "2", "3", "4", "5"]}, "extruder_nozzle_slot"),
+        ):
+            with self.subTest(field=expected), self.assertRaisesRegex(ValueError, expected):
+                fatcat.compose_model_metadata({**project, **fields}, model)
+
     def test_all_nozzles_preserve_native_variants_volume_and_seven_slot_inventory(self):
         for diameter, height in (("0.2", "0.1"), ("0.4", "0.2"), ("0.6", "0.3"), ("0.8", "0.4")):
             with self.subTest(diameter=diameter):
