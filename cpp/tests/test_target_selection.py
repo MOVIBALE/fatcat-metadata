@@ -225,6 +225,22 @@ class TargetSelectionTests(unittest.TestCase):
                 ))
                 self.assertEqual(patched["wipe_tower_x"], ["20"])
 
+    def test_orca_rectangular_tower_uses_the_native_wall_setting(self):
+        request = project_request("OrcaSlicer", "2.4.2")
+        template = {**project(), "wipe_tower_wall_type": "rib", "prime_volume": "45"}
+        result = json.loads(fatcat.compose_project_settings(json.dumps(template), json.dumps(request)))
+        selector = {key: request[key] for key in ("slicer_id", "application_version")}
+        layout = json.loads(fatcat.read_project_layout(result["project_settings_json"], json.dumps(selector)))
+        self.assertIn("rectangle", layout["tower_wall_types"])
+        self.assertTrue(layout["uses_rib_wall"])
+        rectangular = json.loads(fatcat.patch_wipe_tower(
+            result["project_settings_json"], json.dumps({"wall_type": "rectangle"}),
+            json.dumps(result["wipe_tower_dialect"]),
+        ))
+        self.assertEqual(rectangular["wipe_tower_wall_type"], "rectangle")
+        self.assertEqual(rectangular["prime_volume"], "45")
+        self.assertIn("wipe_tower_wall_type", rectangular["different_settings_to_system"][0].split(";"))
+
     def test_model_metadata_uses_the_same_explicit_target(self):
         # Revisit Bambu in the same process to catch leaked target state.
         for slicer, version in (*TARGETS, TARGETS[0]):
