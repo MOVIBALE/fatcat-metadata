@@ -13,7 +13,6 @@ struct Release { View slicer, version, saved_format; };
 struct FieldMasks { std::uint16_t material, variant, device, fixed; };
 struct Field { View name; std::uint8_t masks; };
 using Widths = std::array<std::uint8_t, 8>;
-using ReleaseWidths = std::array<std::uint8_t, 3>;
 struct ProfileSlot { std::uint16_t suffix; std::uint8_t releases; };
 struct ProfileStem { View name; std::uint16_t begin, size; };
 
@@ -66,7 +65,7 @@ template<std::size_t N>
 std::optional<std::size_t> device_width(View slicer, View version, View key, const ProfileStem *stem,
                                        View suffix, const View (&suffixes)[N], const ProfileSlot *entries) {
     const auto release = release_index(slicer, version);
-    if (!stem || slicer != "BambuStudio" || !release) return std::nullopt;
+    if (!stem || !release || *release >= release_widths[0].size()) return std::nullopt;
     const auto field = std::lower_bound(std::begin(device_keys), std::end(device_keys), key);
     if (field == std::end(device_keys) || *field != key) return std::nullopt;
     const auto suffix_entry = std::lower_bound(std::begin(suffixes), std::end(suffixes), suffix);
@@ -114,15 +113,19 @@ NativeSlotDomain native_slot_domain(View slicer, View version, View key) {
             }
         }
         if (count < 2) return NativeSlotDomain::unknown;
-        // A later release may introduce a key. If the input contains it, only
-        // releases which actually define it can supply evidence for its axis.
-        mask &= masks.material | masks.variant | masks.device | masks.fixed;
-        if (!mask) return NativeSlotDomain::unknown;
+        // Bambu accepts options introduced after its earliest indexed format.
+        // Orca changed several existing axes; infer only its all-release intersection.
+        if (slicer == "BambuStudio") {
+            mask &= masks.material | masks.variant | masks.device | masks.fixed;
+            if (!mask) return NativeSlotDomain::unknown;
+        }
     }
     if ((masks.material & mask) == mask) return NativeSlotDomain::material;
     if ((masks.variant & mask) == mask) return NativeSlotDomain::variant;
     if ((masks.device & mask) == mask) return NativeSlotDomain::device;
     if ((masks.fixed & mask) == mask) return NativeSlotDomain::fixed;
+    if (!release && slicer == "OrcaSlicer" && ((masks.material | masks.variant | masks.device) & mask))
+        return NativeSlotDomain::ambiguous;
     return NativeSlotDomain::unknown;
 }
 
@@ -136,7 +139,8 @@ std::optional<std::size_t> native_device_width(View slicer, View version, View p
 
 std::optional<std::size_t> native_device_id_width(View slicer, View version, View filament_id, View key,
                                                   View printer) {
-    const auto *machine = lookup_name(filament_id_stems, printer);
+    // Orca library profiles cross vendor boundaries. Its ID table is global.
+    const auto *machine = lookup_name(filament_id_stems, slicer == "OrcaSlicer" ? View{} : printer);
     return device_width(slicer, version, key, machine, filament_id, filament_id_suffixes, filament_id_entries);
 }
 

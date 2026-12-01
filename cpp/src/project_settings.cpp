@@ -1040,13 +1040,15 @@ json compose_preserved_source(json project, const json &request, const json &tar
         logical_slots = std::move(merged.logical_slots);
         mappings = std::move(merged.source_slot_mappings);
     }
-    project = detail::compose_source_project(project, request, target, materials);
+    const auto producer = materials.target().source(project, request);
+    const auto slots = detail::apply_source_project_settings(project, request, target, materials);
     if (request.contains("build_plate_uid")) project["curr_bed_type"] = plate.at("project_value");
     std::vector<std::string> changed;
     detail::apply_scalar_overrides(project, request, target, changed);
     json tower_dialect = required_member(dialect, "wipe_tower", "package dialect");
     detail::apply_tower_overrides(project, request, target);
     apply_project_preset_name(project, "print_settings_id", request);
+    if (slots) detail::validate_native_slot_output(project, producer, materials, merging ? logical_slots.size() : *slots);
     auto summary = effective_summary(project, "preserve_template", "", "",
                                       plate.value("build_plate_uid", ""));
     summary["hardware_mode"] = "preserve_source";
@@ -1084,7 +1086,8 @@ std::string detail::compose_project_with_context(json project, json request,
     validate_request_keys(request, target);
     detail::resolve_process_overrides(request, target);
     const auto producer = materials.target().source(project, request);
-    if (!detail::ProjectLayout::describes(project, request, producer)) materials.complete_defaults(project);
+    const bool native_layout = detail::ProjectLayout::describes(project, request, producer);
+    if (!native_layout) materials.complete_defaults(project);
     if (request.value("hardware_mode", "target_binding") == "auto" &&
         project.contains("printer_settings_id")) {
         project["print_compatible_printers"] = json::array({project.at("printer_settings_id")});
@@ -1245,6 +1248,8 @@ std::string detail::compose_project_with_context(json project, json request,
 
     detail::apply_source_flush_defaults(project, request, target);
     apply_project_preset_name(project, "print_settings_id", request);
+    if (native_layout || native_template)
+        detail::validate_native_slot_output(project, producer, materials, slot_count);
     json result = metadata_result(project, dialect, plate,
         std::move(wipe_tower_dialect),
         effective_summary(project, material_mode, machine_uid, nozzle_uid, plate_uid));

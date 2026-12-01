@@ -6,7 +6,7 @@
 
 namespace fatcat::detail {
 
-enum class SlotDomain { material, variant, owner, device, directory, scoped, pairs, matrix };
+enum class SlotDomain { material, variant, owner, device, directory, scoped, pairs, matrix, unresolved };
 
 [[noreturn]] void throw_slot_layout_error(const SourceDialect &source, std::size_t source_slots,
                                           std::size_t target_slots, std::string_view key, SlotDomain domain,
@@ -56,6 +56,8 @@ std::string encode_device_widths(const std::string &key, const MaterialLayout &r
 bool allows_uniform_short_variant(std::string_view key, const nlohmann::json &value);
 void normalize_native_slot_encodings(nlohmann::json &project, const SourceDialect &source,
                                      const MaterialContext &materials);
+void validate_native_slot_output(const nlohmann::json &project, const SourceDialect &source,
+                                 const MaterialContext &materials, std::size_t expected_slots);
 void mark_slot_difference(nlohmann::json &project, std::size_t slot, const std::string &key);
 
 }  // namespace fatcat::detail

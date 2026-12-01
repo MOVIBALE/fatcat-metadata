@@ -216,6 +216,12 @@ the SDK uses the project's version and the available native layout metadata.
 and `read_project_layout` accept the same source hints and validate the same slot
 boundaries as the composer.
 
+The OrcaSlicer 2.4.2 composition target accepts templates saved by OrcaSlicer
+2.5.1. The producer can be identified by its application version or its
+`02.08.01.55` project format. For an unindexed Orca version, slot selection
+uses the field roles shared by the indexed releases. A selection that needs a
+field with an ambiguous slot axis raises `ProjectValidationError`.
+
 A slot selection moves the material, its nozzle variants, its device settings
 and the corresponding rows and columns of every flush matrix together.
 Bambu 2.9.2 device width directories are rewritten for the output order.

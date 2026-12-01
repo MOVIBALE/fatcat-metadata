@@ -42,6 +42,7 @@ const char *domain_name(SlotDomain domain) {
     case SlotDomain::scoped: return "scoped_metadata";
     case SlotDomain::pairs: return "flush_pairs";
     case SlotDomain::matrix: return "flush_matrix";
+    case SlotDomain::unresolved: return "unresolved_slot_axis";
     }
     return "unknown";
 }
@@ -167,7 +168,7 @@ bool ProjectLayout::describes(const json &project, const json &request, const So
     // Older Orca projects (including the retained U1 format) use one flush plane
     // for the entire tool changer and predate the independent material-variant axis.
     if (dialect.slicer == "OrcaSlicer" && !project.contains("filament_self_index"))
-        return dialect.version == "2.4.2";
+        return !known_native_release(dialect.slicer, dialect.version).empty();
     const auto names = project.find("filament_extruder_variant");
     // Standalone settings fragments can omit archive headers. Native variants have
     // names; older target-binding fragments store anonymous ordinal placeholders.
@@ -242,6 +243,7 @@ bool SlotPlan::identity(std::size_t count) const {
 
 [[noreturn]] void ProjectLayout::fail(std::string_view key, SlotDomain domain,
                                       std::size_t actual, std::string_view reason) const {
+    if (domain == SlotDomain::unresolved) reason = "indexed producer releases do not share a slot axis";
     throw_slot_layout_error(source, count, target_slots_, key, domain, actual, reason);
 }
 
@@ -322,6 +324,7 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
         }
     }
     const bool bbl = source.slicer == "BambuStudio";
+    const bool orca_251 = source.slicer == "OrcaSlicer" && source.version == "2.5.1";
     for (const auto &[key, value] : project.items()) {
         if (fields.count(key)) continue;
         const auto n = length(value);
@@ -333,7 +336,7 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
             const auto size = count + (key == "compatible_machine_expression_group" ? 1 : 2);
             // Native defaults can leave the whole registration vector empty.
             if (value.is_array() && value.empty()) continue;
-            if (!bbl && key == "different_settings_to_system" && n == 1) continue;
+            if (!bbl && !orca_251 && key == "different_settings_to_system" && n == 1 && value.front().is_string()) continue;
             if (!value.is_array() || n != size ||
                 !std::all_of(value.begin(), value.end(), [](const auto &v) { return v.is_string(); }))
                 fail(key, SlotDomain::scoped, n, "inconsistent process, filament and machine entries");
@@ -349,7 +352,12 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
         } else {
             const auto role = materials.source_domain(source, key);
             if (role == NativeSlotDomain::fixed || role == NativeSlotDomain::unknown) continue;
-            if (role == NativeSlotDomain::device) {
+            if (role == NativeSlotDomain::ambiguous) {
+                if (!value.is_array() || value.empty()) continue;
+                // An unchanged project can retain the original encoding. A
+                // changed slot plan needs proven ranges before copying this field.
+                domain = SlotDomain::unresolved;
+            } else if (role == NativeSlotDomain::device) {
                 domain = SlotDomain::device;
                 if (!value.is_array() || n < count) fail(key, domain, n, "missing device values");
                 if (entries != project.end())
@@ -362,7 +370,10 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
                     std::adjacent_find(value.begin(), value.end(), std::not_equal_to<>()) == value.end();
                 // Bambu's loader extends short vectors with their first element.
                 // When every value agrees, the effective value of every row is known.
-                if (uniform_short) layout = ranges_from(Widths(count, 1));
+                // Orca 2.5.1 normalize_filament_values_to_variants also accepts
+                // a distinct value per material, or a shared singleton.
+                if (orca_251 && n == 1) layout.slots.assign(count, {0, 1});
+                else if (uniform_short || (orca_251 && n == count)) layout = ranges_from(Widths(count, 1));
                 else if (n == std::accumulate(widths.begin(), widths.end(), std::size_t{0})) layout = ranges_from(widths);
                 else fail(key, domain, n, "material variant values do not match the owner table");
             } else {
@@ -376,6 +387,14 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
         lengths_[key] = n;
         fields[key] = {domain, std::move(layout)};
     }
+}
+
+void validate_native_slot_output(const json &project, const SourceDialect &source,
+                                 const MaterialContext &materials, std::size_t expected_slots) {
+    const ProjectLayout output(project, source, materials, expected_slots);
+    if (output.count != expected_slots)
+        output.fail("filament_settings_id", SlotDomain::material, output.count,
+                    "composed slot count differs from the selected palette");
 }
 
 const MaterialLayout &ProjectLayout::ranges(const std::string &key) const {

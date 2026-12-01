@@ -7,7 +7,7 @@ needed at build/run time. No user preset or local slicer configuration is read.
 """
 
 import argparse
-from collections import defaultdict
+from collections import ChainMap, defaultdict
 from io import BytesIO
 import json
 from pathlib import Path, PurePosixPath
@@ -21,7 +21,10 @@ BAMBU = (
     ("02.09.01.70", "56a57d00a591360cf41bf21383915ee5bf357be5"),
     ("02.09.02.62", "23a33758933e712c6041e1f8f135f7d6b50004aa"),
 )
-ORCA = ("2.4.2", "8500fcdccaa10b5099ac20d252af3a7c560046f1")
+ORCA = (
+    ("2.4.2", "8500fcdccaa10b5099ac20d252af3a7c560046f1"),
+    ("2.5.1", "eef7710cb102fdb51a9bcdbd9efd61047f44774a"),
+)
 SOURCE = "src/libslic3r/"
 PROFILE_DIR = "resources/profiles/"
 # These project vectors are filled by the full-project writer or resized in
@@ -60,11 +63,19 @@ def keys(text, name):
     return re.findall(r'"(\w+)"', match[1])
 
 
-def source_domains(preset, config, bundle, bambu):
+def orca_saved_format(repo, commit, version):
+    definitions = git(repo, "show", f"{commit}:version.inc").decode()
+    versions = dict(re.findall(r'^set\((SoftFever_VERSION|SLIC3R_VERSION)\s+"([^"]+)"\)', definitions, re.M))
+    if versions.get("SoftFever_VERSION") != version:
+        raise ValueError(f"OrcaSlicer application version differs at {commit}")
+    return versions["SLIC3R_VERSION"]
+
+
+def source_domains(preset, config, bundle):
     option_types = dict(re.findall(r'\badd(?:_nullable)?\(\s*"(\w+)"\s*,\s*(co\w+)', config))
     material = set(keys(preset, "s_Preset_filament_options"))
     variant = set(keys(config, "filament_options_with_variant")) | {"filament_self_index"}
-    device = set(keys(config, "filament_dev_options")) if bambu else set()
+    device = set(keys(config, "filament_dev_options")) if re.search(r'\bfilament_dev_options\b', config) else set()
     result = {key: "fixed" for key in option_types}
     for declaration in ("s_Preset_printer_options", "s_Preset_print_options", "s_Preset_machine_limits_options"):
         result.update(dict.fromkeys(keys(preset, declaration), "fixed"))
@@ -188,20 +199,22 @@ def profile_widths(files, defaults, sibling_nozzles):
     catalog = defaultdict(set)
     vendor_rows = defaultdict(dict)
     id_rows = defaultdict(set)
-    for path, manifest in files.items():
-        if '/' in path or not isinstance(manifest, dict):
-            continue
+    # Orca loads its shared filament library before vendor-local declarations.
+    manifests = [path for path in files if '/' not in path and isinstance(files[path], dict)]
+    library = 'OrcaFilamentLibrary.json'
+    has_library = library in manifests
+    shared = ({}, {}, {})
+    for path in sorted(manifests, key=lambda name: name != library):
+        manifest = files[path]
         vendor = PurePosixPath(path).stem
         machines = machine_models(files, vendor, manifest)
-        resolved = {}
-        identities = {}
-        printer_lists = {}
+        resolved, identities, printer_lists = (ChainMap({}, base) for base in shared)
         direct = defaultdict(set)
         by_model = defaultdict(set)
         for entry in manifest.get('filament_list', []):
             profile = files[f"{vendor}/{entry['sub_path']}"]
             name = profile['name']
-            if name != entry['name'] or name in resolved:
+            if name != entry['name'] or name in resolved.maps[0]:
                 raise ValueError(f"inspect duplicate or inconsistent native profile {vendor}/{name}")
             values = dict(resolved[profile['inherits']] if 'inherits' in profile else defaults)
             printers = printer_lists.get(profile.get('inherits'), [])
@@ -220,20 +233,28 @@ def profile_widths(files, defaults, sibling_nozzles):
             row = tuple(len(values[key]) for key in defaults)
             vendor_rows[name][vendor] = row
             catalog[name].add(row)
-            if profile.get('renamed_from'):
+            # Orca's catalog uses exact current names. A renamed alias alone
+            # does not establish a device width.
+            if profile.get('renamed_from') and not has_library:
                 raise ValueError(f"inspect native rename in {vendor}/{name}")
             identities[name] = profile.get('filament_id') or identities.get(profile.get('inherits'))
             printer_lists[name] = profile.get('compatible_printers', printers)
             if profile.get('instantiation') != 'true' or not identities[name]:
                 continue
-            if not printer_lists[name]:
-                raise ValueError(f"inspect unlisted or conditional printer compatibility: {vendor}/{name}")
             filament_id = identities[name]
             id_rows['', filament_id].add(row)
+            # Library materials can be available to any vendor. Use the global
+            # ID consensus in Orca; a vendor-local printer list is incomplete.
+            if has_library:
+                continue
+            if not printer_lists[name]:
+                raise ValueError(f"inspect unlisted or conditional printer compatibility: {vendor}/{name}")
             for printer in printer_lists[name]:
                 if printer in machines:
                     direct[printer, filament_id].add(row)
                     by_model[machines[printer], filament_id].add(row)
+        if path == library:
+            shared = (resolved, identities, printer_lists)
         # Later releases broaden compatibility to sibling nozzle diameters of
         # the same system machine model when multi-diameter mode is enabled.
         # Requiring agreement even across that superset works in either mode.
@@ -300,6 +321,11 @@ def initializer(*values):
     return "{" + ", ".join(map(str, values)) + "}"
 
 
+def catalog_string(value):
+    # JSON identifiers are UTF-8 even on a compiler using a local execution charset.
+    return ("" if value.isascii() else "u8") + json.dumps(value)
+
+
 def render_lookup(lines, name, releases, width_classes, release_classes):
     """Each release maps exact pairs of strings to a row of eight widths.
 
@@ -324,8 +350,8 @@ def render_lookup(lines, name, releases, width_classes, release_classes):
         if values not in groups:
             groups[values] = (len(entries), len(values))
             entries.extend(values)
-        stems.append(initializer(json.dumps(stem), *groups[values]))
-    array(lines, "std::string_view", name + "_suffixes", map(json.dumps, suffixes))
+        stems.append(initializer(catalog_string(stem), *groups[values]))
+    array(lines, "std::string_view", name + "_suffixes", map(catalog_string, suffixes))
     array(lines, "ProfileSlot", name + "_entries",
           (initializer(suffix, widths) for suffix, widths in entries), per_line=8)
     array(lines, "ProfileStem", name + "_stems", stems)
@@ -334,7 +360,7 @@ def render_lookup(lines, name, releases, width_classes, release_classes):
 def render(releases, catalogs, id_catalogs, device, saved_formats):
     lines = ["// Generated by scripts/sync_native_slot_schema.py from these upstream releases."]
     lines.extend(f"// BambuStudio {version}  {commit}" for version, commit in BAMBU)
-    lines.append(f"// OrcaSlicer {ORCA[0]}  {ORCA[1]}")
+    lines.extend(f"// OrcaSlicer {version}  {commit}" for version, commit in ORCA)
     lines.append("// Other field domains come from the packaged exact-version target contracts.\n")
     array(lines, "Release", "releases",
           (initializer(json.dumps(slicer), json.dumps(version), json.dumps(saved_formats.get((slicer, version), "")))
@@ -355,7 +381,8 @@ def render(releases, catalogs, id_catalogs, device, saved_formats):
     release_classes = {}
     render_lookup(lines, "profile", catalogs, width_classes, release_classes)
     render_lookup(lines, "filament_id", id_catalogs, width_classes, release_classes)
-    array(lines, "ReleaseWidths", "release_widths", (initializer(*row) for row in release_classes))
+    array(lines, f"std::array<std::uint8_t, {len(catalogs)}>", "release_widths",
+          (initializer(*row) for row in release_classes))
     array(lines, "Widths", "width_classes", (initializer(*widths) for widths in width_classes))
     return "\n".join(lines)
 
@@ -372,12 +399,15 @@ def main():
     device_keys = []
     saved_formats = {}
     commits = [(release, "BambuStudio", args.bambu) for release in BAMBU]
-    commits.append((ORCA, "OrcaSlicer", args.orca))
+    commits.extend((release, "OrcaSlicer", args.orca) for release in ORCA)
     for (version, commit), slicer, repo in commits:
         preset, config, bundle = (native_text(repo, commit, filename)
                                   for filename in ("Preset.cpp", "PrintConfig.cpp", "PresetBundle.cpp"))
-        domains, device = source_domains(preset, config, bundle, slicer == "BambuStudio")
+        if slicer == "OrcaSlicer":
+            saved_formats[slicer, version] = orca_saved_format(repo, commit, version)
+        domains, device = source_domains(preset, config, bundle)
         releases.append((slicer, version, domains))
+        rows, id_rows = {}, {}
         if device:
             assert len(device) == 8 and (not device_keys or device_keys == device)
             device_keys = device
@@ -386,12 +416,11 @@ def main():
             files = profile_files(repo, commit)
             material_extensions(registered_profiles(files), domains)
             profile_rows, id_rows = profile_widths(files, defaults, 'get_extra_compatible_printers_by_full_stat' in bundle)
-            rows = {}
             for name, widths in profile_rows.items():
                 stem, _, suffix = name.partition(" @")
                 rows[stem, suffix] = widths
-            catalogs.append(rows)
-            id_catalogs.append(id_rows)
+        catalogs.append(rows)
+        id_catalogs.append(id_rows)
     for path in sorted((ROOT / "compatibility/current-src/translations/targets").glob("*.json")):
         target = json.loads(path.read_text())
         contract = target["target_contract"]
@@ -399,6 +428,8 @@ def main():
         version = contract["application_version"]
         saved_format = contract.get("saved_project_format_version")
         if saved_format and saved_format != version:
+            if saved_formats.get((slicer, version), saved_format) != saved_format:
+                raise ValueError(f"target and upstream saved formats differ for {slicer} {version}")
             saved_formats[slicer, version] = saved_format
         domains = next((d for name, release, d in releases if (name, release) == (slicer, version)), None)
         if domains is None:

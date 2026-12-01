@@ -6,7 +6,7 @@
 
 namespace fatcat::detail {
 
-enum class NativeSlotDomain { unknown, material, variant, device, fixed };
+enum class NativeSlotDomain { unknown, material, variant, device, fixed, ambiguous };
 
 constexpr bool is_material_domain(NativeSlotDomain domain) {
     return domain == NativeSlotDomain::material || domain == NativeSlotDomain::variant ||

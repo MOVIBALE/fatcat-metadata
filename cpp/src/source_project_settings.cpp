@@ -162,18 +162,27 @@ std::set<std::string> source_difference_tokens(const json &entry) {
     return detail::difference_tokens(text(entry));
 }
 
-json scoped_differences(const json &project, std::string_view difference_key,
-                        std::size_t slot_offset, std::size_t trailing_count, const MaterialContext &fields) {
-    const auto found = project.find(std::string(difference_key));
+struct DifferenceScope {
+    std::string key;
+    std::size_t offset, trailing;
+    SourceDialect producer;
+    std::size_t source_slots, output_slots;
+};
+
+json scoped_differences(const json &project, const DifferenceScope &scope, const MaterialContext &fields) {
+    const auto found = project.find(scope.key);
     json entries = found == project.end() || found->is_null() ? json::array() :
         (found->is_array() ? *found : json::array({*found}));
     const auto count = filament_count(project);
-    const auto expected = slot_offset + count + trailing_count;
+    const auto expected = scope.offset + count + scope.trailing;
+    if (!std::all_of(entries.begin(), entries.end(), [](const auto &entry) { return entry.is_string(); }))
+        throw_slot_layout_error(scope.producer, scope.source_slots, scope.output_slots, scope.key,
+                                SlotDomain::scoped, entries.size(), "scope entries must be strings");
     if (entries.size() > 1) {
         if (entries.size() != expected) {
-            throw ProjectSettingsError(
-                "source project " + std::string(difference_key) +
-                " count does not match its declared filament-slot protocol");
+            throw_slot_layout_error(scope.producer, scope.source_slots, scope.output_slots, scope.key,
+                                    SlotDomain::scoped, entries.size(),
+                                    "count does not match its declared filament-slot protocol");
         }
         return entries;
     }
@@ -185,40 +194,38 @@ json scoped_differences(const json &project, std::string_view difference_key,
         else if (fields.is_material(key)) filament.insert(key);
         else process.insert(key);
     }
-    if (slot_offset > 0) scoped.at(0) = render_difference_tokens(process);
-    else if (count > 0) scoped.at(0) = render_difference_tokens(process);
+    if (scope.offset > 0 || count > 0) scoped.at(0) = render_difference_tokens(process);
     for (std::size_t i = 0; i < count; ++i) {
-        scoped.at(slot_offset + i) = render_difference_tokens(filament);
+        scoped.at(scope.offset + i) = render_difference_tokens(filament);
     }
-    if (trailing_count > 0) scoped.at(expected - 1) = render_difference_tokens(printer);
+    if (scope.trailing > 0) scoped.at(expected - 1) = render_difference_tokens(printer);
     return scoped;
 }
 
 void record_differences(json &project, const std::set<std::string> &extra,
-                        bool scoped, std::string_view difference_key,
-                        std::size_t slot_offset, std::size_t trailing_count, const MaterialContext &fields) {
-    const auto found = project.find(std::string(difference_key));
-    json entries = scoped ? scoped_differences(project, difference_key, slot_offset, trailing_count, fields) :
+                        bool scoped, const DifferenceScope &scope, const MaterialContext &fields) {
+    const auto found = project.find(scope.key);
+    json entries = scoped ? scoped_differences(project, scope, fields) :
         found == project.end() || found->is_null() ? json::array() :
         (found->is_array() ? *found : json::array({*found}));
     if (entries.empty() && extra.empty()) {
-        if (found != project.end()) project[std::string(difference_key)] = entries;
+        if (found != project.end()) project[scope.key] = entries;
         return;
     }
     if (entries.empty()) entries.push_back("");
     auto tokens = source_difference_tokens(entries.at(0));
     for (const auto &key : extra) {
         if (scoped && fields.is_material(key) &&
-            entries.size() == slot_offset + filament_count(project) + trailing_count) {
+            entries.size() == scope.offset + filament_count(project) + scope.trailing) {
             for (std::size_t i = 0; i < filament_count(project); ++i) {
-                auto material_tokens = source_difference_tokens(entries.at(slot_offset + i));
+                auto material_tokens = source_difference_tokens(entries.at(scope.offset + i));
                 material_tokens.insert(key);
-                entries.at(slot_offset + i) = render_difference_tokens(material_tokens);
+                entries.at(scope.offset + i) = render_difference_tokens(material_tokens);
             }
         } else tokens.insert(key);
     }
     entries.at(0) = render_difference_tokens(tokens);
-    project[std::string(difference_key)] = std::move(entries);
+    project[scope.key] = std::move(entries);
 }
 
 struct MaterialSelection {
@@ -289,12 +296,9 @@ MaterialSelection material_selection(const json &material, const json &source,
 void remap_material_difference_sources(
     json &project, const json &source,
     const std::vector<MaterialSelection> &selected,
-    std::string_view difference_key, std::size_t slot_offset,
-    std::size_t trailing_count, const MaterialContext &fields) {
-    const auto source_differences = scoped_differences(
-        source, difference_key, slot_offset, trailing_count, fields);
-    auto output_differences = scoped_differences(
-        project, difference_key, slot_offset, trailing_count, fields);
+    const DifferenceScope &scope, const MaterialContext &fields) {
+    const auto source_differences = scoped_differences(source, scope, fields);
+    auto output_differences = scoped_differences(project, scope, fields);
     const auto output_count = filament_count(project);
     const auto copied_material_field = [&fields](const std::string &key) {
         return fields.is_material(key) && key != "filament_colour" &&
@@ -310,19 +314,19 @@ void remap_material_difference_sources(
                 "source material selection is outside the imported project");
         }
         auto tokens = source_difference_tokens(
-            output_differences.at(slot_offset + output_index));
+            output_differences.at(scope.offset + output_index));
         for (auto it = tokens.begin(); it != tokens.end();) {
             if (copied_material_field(*it)) it = tokens.erase(it);
             else ++it;
         }
         for (const auto &key : source_difference_tokens(
-                 source_differences.at(slot_offset + source_index))) {
+                 source_differences.at(scope.offset + source_index))) {
             if (copied_material_field(key)) tokens.insert(key);
         }
-        output_differences.at(slot_offset + output_index) =
+        output_differences.at(scope.offset + output_index) =
             render_difference_tokens(tokens);
     }
-    project[std::string(difference_key)] = std::move(output_differences);
+    project[scope.key] = std::move(output_differences);
 }
 
 bool compact_source_slots(const json &project, const json &request,
@@ -398,14 +402,13 @@ void apply_projected_material_overrides(json &project, const ProjectLayout &layo
 void apply_materials(json &project, const json &source,
                      const std::vector<MaterialSelection> &selected,
                      bool complete_native_defaults, bool scoped_markers,
-                     std::string_view difference_key, std::size_t slot_offset,
-                     std::size_t trailing_count, const MaterialContext &fields) {
+                     const DifferenceScope &scope, const MaterialContext &fields) {
     if (!complete_native_defaults &&
         std::none_of(selected.begin(), selected.end(), [](const auto &item) { return item.apply_override; })) return;
     const auto old_count = filament_count(source);
     const auto output_count = filament_count(project);
     const auto source_differences = scoped_markers
-        ? scoped_differences(project, difference_key, slot_offset, trailing_count, fields)
+        ? scoped_differences(project, scope, fields)
         : json::array();
     json differences = source_differences;
     const bool generated_petg = std::any_of(selected.begin(), selected.end(), [](const auto &item) {
@@ -445,16 +448,16 @@ void apply_materials(json &project, const json &source,
                     }
                 }
                 if (scoped_markers && group != original) {
-                    auto tokens = source_difference_tokens(differences.at(slot_offset + i));
+                    auto tokens = source_difference_tokens(differences.at(scope.offset + i));
                     tokens.insert(key);
-                    differences.at(slot_offset + i) = render_difference_tokens(tokens);
+                    differences.at(scope.offset + i) = render_difference_tokens(tokens);
                 }
             }
             for (const auto &value : group) result.push_back(value);
         }
         values = std::move(result);
     }
-    if (scoped_markers) project[std::string(difference_key)] = std::move(differences);
+    if (scoped_markers) project[scope.key] = std::move(differences);
     const auto first_petg = std::find_if(selected.begin(), selected.end(), [](const auto &item) { return item.petg; });
     if (first_petg != selected.end() && project.contains("default_filament_profile")) {
         auto &value = project["default_filament_profile"];
@@ -698,17 +701,17 @@ void apply_source_tower_defaults(json &project, const json &target) {
 
 json compose_source_project(const json &base, const json &request, const json &target) {
     const auto fields = detail::MaterialContext::for_target(target);
-    return compose_source_project(base, request, target, fields);
+    json project = base;
+    const auto slots = apply_source_project_settings(project, request, target, fields);
+    if (slots) validate_native_slot_output(project, fields.target().source(base, request), fields, *slots);
+    return project;
 }
 
-json compose_source_project(const json &base, const json &request, const json &target,
-                            const MaterialContext &fields) {
-    json project = prepare_source_identity(base, request);
+std::optional<std::size_t> apply_source_project_settings(json &project, const json &request,
+                                                         const json &target, const MaterialContext &fields) {
+    if (!project.contains("filament_settings_id")) project = prepare_source_identity(project, request);
     const auto slicer = target.at("target_contract").at("slicer_id").get<std::string>();
     const auto &filament_snapshot = target.at("package_dialect").at("filament_snapshot");
-    const auto difference_key = filament_snapshot.at("difference_list_key").get<std::string>();
-    const auto difference_offset = filament_snapshot.at("filament_slot_offset").get<std::size_t>();
-    const auto difference_trailing = filament_snapshot.at("trailing_entry_count").get<std::size_t>();
     const auto producer = fields.target().source(project, request);
     const bool native_layout = ProjectLayout::describes(project, request, producer);
     if (native_layout) normalize_native_slot_encodings(project, producer, fields);
@@ -719,23 +722,28 @@ json compose_source_project(const json &base, const json &request, const json &t
     const bool complete_native_defaults = slicer == "ElegooSlicer" || slicer == "QIDIStudio";
     const bool scoped_markers = native_layout || complete_native_defaults ||
         filament_snapshot.value("scoped_difference_entries", false);
+    const bool merging = request.contains("merge_sources");
+    const auto source_count = filament_count(project);
+    const auto count = merging ? source_count : request.at("source_materials").size();
+    const bool compact = !merging && compact_source_slots(project, request, slicer, count);
+    const auto output_count = compact ? count : std::max(count, source_count);
+    const DifferenceScope scope{filament_snapshot.at("difference_list_key").get<std::string>(),
+                                filament_snapshot.at("filament_slot_offset").get<std::size_t>(),
+                                filament_snapshot.at("trailing_entry_count").get<std::size_t>(),
+                                producer, source_count, output_count};
     if (complete_native_defaults && !project.contains("filament_diameter")) {
         // Elegoo/QIDI normalize material vectors using this array's length.
         // 1.75 is the native schema default, not a replacement for an explicit diameter.
         project["filament_diameter"] = repeat("1.75", filament_count(project));
     }
     if (complete_native_defaults) {
-        project[difference_key] = scoped_differences(
-            project, difference_key, difference_offset, difference_trailing, fields);
+        project[scope.key] = scoped_differences(project, scope, fields);
     }
     const bool preserve_materials = request.value("preserve_source_material_settings", false);
-    const bool merging = request.contains("merge_sources");
     if (!merging) {
         const auto &materials = request.at("source_materials");
         if (!materials.is_array() || materials.empty()) throw ProjectSettingsError("source_materials must contain the output palette");
         const json source = project;
-        const auto count = materials.size();
-        const bool compact = compact_source_slots(source, request, slicer, count);
         json selection_request = request;
         selection_request["filament_slot_mode"] = compact ? "compact" : "preserve";
         std::vector<MaterialSelection> selected_materials;
@@ -747,7 +755,6 @@ json compose_source_project(const json &base, const json &request, const json &t
             }
         }
         if (native_layout) {
-            const auto output_count = compact ? count : std::max(count, filament_count(source));
             const ProjectLayout layout(source, producer, fields, output_count);
             SlotPlan plan;
             const auto indices = request.find("filament_source_slots");
@@ -769,18 +776,15 @@ json compose_source_project(const json &base, const json &request, const json &t
             apply_projected_material_overrides(project, layout, plan, selected_materials);
         } else if (preserve_materials || scoped_markers) {
             preserve_selected_slots(project, source, selection_request, count,
-                difference_key, difference_offset, difference_trailing,
+                scope.key, scope.offset, scope.trailing,
                 scoped_markers, true, fields);
         }
         else if (compact) resize_arrays(project, source, count, fields);
         if (!native_layout && scoped_markers && !preserve_materials) {
-            remap_material_difference_sources(
-                project, source, selected_materials, difference_key,
-                difference_offset, difference_trailing, fields);
+            remap_material_difference_sources(project, source, selected_materials, scope, fields);
         }
         json colors = json::array();
         for (const auto &material : materials) colors.push_back(material.at("colour"));
-        const auto output_count = compact ? count : std::max(count, filament_count(project));
         const auto source_colours = request.value("source_slot_colours", json::object());
         const auto projected_colours = project.value("filament_colour", json::array());
         for (const auto *key : {"filament_colour", "filament_multi_colour"}) {
@@ -803,7 +807,7 @@ json compose_source_project(const json &base, const json &request, const json &t
         if (!preserve_materials) {
             if (!native_layout) {
                 apply_materials(project, source, selected_materials, complete_native_defaults,
-                    scoped_markers, difference_key, difference_offset, difference_trailing, fields);
+                    scoped_markers, scope, fields);
             }
             if (!native_layout && slicer == "OrcaSlicer") collapse_orca_arrays(project, source, count, fields);
             if (slicer == "FlashStudio") flash_routing(project, count);
@@ -853,10 +857,9 @@ json compose_source_project(const json &base, const json &request, const json &t
     apply_scalar_overrides(project, request, target, process_changes);
     overrides.insert(process_changes.begin(), process_changes.end());
     if (!native_layout || !overrides.empty()) {
-        record_differences(project, overrides, scoped_markers, difference_key,
-                           difference_offset, difference_trailing, fields);
+        record_differences(project, overrides, scoped_markers, scope, fields);
     }
-    return project;
+    return native_layout ? std::optional(output_count) : std::nullopt;
 }
 
 bool has_native_material_parameters(const json &binding, const json &target,

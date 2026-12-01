@@ -70,6 +70,25 @@ void check_source_versions() {
             "an explicit legacy producer outranks the saved format");
     require(dialect.source({{"version", "unindexed"}}, {}).version == "unindexed",
             "an unrecognized version must not acquire the selected release");
+    using fatcat::detail::known_native_release;
+    using fatcat::detail::native_slot_domain;
+    using Domain = fatcat::detail::NativeSlotDomain;
+    require(known_native_release("OrcaSlicer", "2.5.1") == "2.5.1" &&
+            dialect.source({{"version", "02.08.01.55"}}, {}).version == "2.5.1",
+            "Orca 2.5.1 and its saved format must select the exact producer");
+    require(native_slot_domain("OrcaSlicer", "2.5.1", "additional_cooling_fan_speed") == Domain::variant &&
+            native_slot_domain("OrcaSlicer", "2.4.2", "additional_cooling_fan_speed") == Domain::material,
+            "each Orca release must use its own cooling fan axis");
+    require(native_slot_domain("OrcaSlicer", "2.5.1", "filament_dev_ams_drying_temperature") == Domain::device,
+            "Orca 2.5.1 declares independent device vectors");
+    require(known_native_release("OrcaSlicer", "2.5.2").empty() &&
+            native_slot_domain("OrcaSlicer", "2.5.2", "filament_settings_id") == Domain::material &&
+            native_slot_domain("OrcaSlicer", "2.5.2", "nozzle_temperature") == Domain::variant &&
+            native_slot_domain("OrcaSlicer", "2.5.2", "nozzle_diameter") == Domain::fixed &&
+            native_slot_domain("OrcaSlicer", "2.5.2", "initial_layer_fan_speed") == Domain::ambiguous &&
+            native_slot_domain("OrcaSlicer", "2.5.2", "additional_cooling_fan_speed") == Domain::ambiguous &&
+            native_slot_domain("OrcaSlicer", "2.5.2", "synthetic_extension") == Domain::unknown,
+            "an unindexed Orca patch must use only consistent source roles");
 }
 }  // namespace
 

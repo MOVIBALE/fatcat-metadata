@@ -799,6 +799,51 @@ void filament_variant_routing_uses_output_slots_not_material_sources() {
     }
 }
 
+void orca_251_preserved_source_projects_native_axes_before_process_overrides() {
+    json source = {
+        {"version", "02.08.01.55"}, {"printer_model", "Bambu Lab P1S"}, {"nozzle_diameter", {"0.4"}},
+        {"curr_bed_type", "Supertack Plate"}, {"filament_settings_id", sequence(9, "Material ")},
+        {"filament_colour", repeated(9, "#ABCDEF")}, {"filament_vendor", sequence(9, "Vendor ")},
+        {"filament_self_index", json::array()}, {"filament_extruder_variant", json::array()},
+        {"different_settings_to_system", repeated(11, "")}, {"inherits_group", sequence(11, "Parent ")},
+        {"additional_cooling_fan_speed", sequence(18, "")}, {"flush_volumes_matrix", sequence(81, "")},
+    };
+    for (int slot = 1; slot <= 9; ++slot) {
+        for (const auto *variant : {"Direct Drive Standard", "Direct Drive High Flow"}) {
+            source["filament_self_index"].push_back(std::to_string(slot));
+            source["filament_extruder_variant"].push_back(variant);
+        }
+    }
+    json request = {{"slicer_id", "OrcaSlicer"}, {"application_version", "2.4.2"},
+                    {"hardware_mode", "preserve_source"}, {"material_mode", "preserve_template"},
+                    {"preserve_source_material_settings", true}, {"filament_slot_mode", "compact"},
+                    {"source_materials", repeated(7, json{{"colour", "#ABCDEF"}})},
+                    {"filament_source_slots", {8, 7, 6, 5, 4, 3, 2}}, {"process_settings", {{"wall_loops", 4}}}};
+    const auto result = compose(source, request);
+    expect(result.at("filament_settings_id").size() == 7 && result.at("filament_vendor").back() == "Vendor 2",
+           "material identities must follow the seven selected slots");
+    expect(result.at("inherits_group").size() == 9 && result.at("inherits_group").at(1) == "Parent 9" &&
+           result.at("different_settings_to_system").size() == 9 && result.at("wall_loops") == "4",
+           "scoped registrations and process override must describe the output");
+    expect(result.at("additional_cooling_fan_speed").size() == 14 &&
+           result.at("additional_cooling_fan_speed").front() == "16" && result.at("filament_self_index").back() == "7",
+           "both extruder variants must follow the selected material");
+    expect(result.at("flush_volumes_matrix").size() == 49 && result.at("flush_volumes_matrix").at(1) == "79",
+           "the flush matrix must project both selected axes");
+    source["different_settings_to_system"].erase(1);
+    try {
+        compose(source, request);
+    } catch (const fatcat::ProjectSettingsError &error) {
+        const auto detail = json::parse(error.diagnostic_json());
+        expect(detail.at("kind") == "template_layout_error" && detail.at("domain") == "scoped_metadata" &&
+               detail.at("field") == "different_settings_to_system" && detail.at("source_version") == "2.5.1" &&
+               detail.at("source_slots") == 9 && detail.at("target_slots") == 7 && detail.at("actual_length") == 10,
+               "the public C++ composer must report the malformed input axis");
+        return;
+    }
+    throw std::runtime_error("malformed scoped registrations were accepted");
+}
+
 void compact_source_requests_validate_meaningful_boundaries() {
     const json item = device("BambuStudio", "bambu-lab:a1-mini");
     const json source = source_for(item);
@@ -850,6 +895,7 @@ int main() {
         {"real mixed-source material override registration", real_mixed_source_groups_register_overrides_against_the_output_identity},
         {"complete-group material value comparison", material_override_comparison_checks_complete_groups_and_actual_values},
         {"output slot variant routing", filament_variant_routing_uses_output_slots_not_material_sources},
+        {"Orca 2.5.1 saved-format slot projection", orca_251_preserved_source_projects_native_axes_before_process_overrides},
         {"request source validation", compact_source_requests_validate_meaningful_boundaries},
     };
     int failed = 0;

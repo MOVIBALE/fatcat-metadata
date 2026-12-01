@@ -521,6 +521,130 @@ class TemplateSlotLayoutTests(unittest.TestCase):
                         self.assertNotIn("private-fixture-marker", str(raised.exception.detail))
 
 
+class Orca251SlotLayoutTests(unittest.TestCase):
+    def setUp(self):
+        self.project = synthetic_project("P1S", [2] * 9, {TEMPERATURE: [1] * 9}, directory=False)
+        self.project.update(version="02.08.01.55", curr_bed_type="Supertack Plate",
+                            filament_ids=[f"ID{i}" for i in range(9)],
+                            filament_vendor=[f"Vendor {i}" for i in range(9)],
+                            additional_cooling_fan_speed=[str(i) for i in range(18)],
+                            outer_wall_speed=["45", "60"])
+
+    def request(self, slots, mode="compact", hardware="preserve_source"):
+        return {**selection(self.project, slots, mode, hardware),
+                "slicer_id": "OrcaSlicer", "application_version": "2.4.2",
+                "build_plate_uid": "plate:supertack", "process_settings": {"wall_loops": 4}}
+
+    def test_nine_slot_projection_and_process_override(self):
+        source = self.project
+        for slots, mode in ((list(range(7)), "compact"), (list(range(8)), "compact"),
+                            (list(range(9)), "compact"), (list(reversed(range(9))), "compact"),
+                            ([1, 0, 2], "preserve")):
+            output = slots if mode == "compact" else slots + list(range(len(slots), 9))
+            for hardware in ("preserve_source", "target_binding"):
+                with self.subTest(slots=slots, mode=mode, hardware=hardware):
+                    request = self.request(slots, mode, hardware)
+                    if hardware == "preserve_source":
+                        request.update(hardware_mode="auto", source_slicer="OrcaSlicer", source_version="2.5.1")
+                    project = fatcat.compose_project_settings(source, request)["project_settings"]
+                    for key in ("filament_settings_id", "filament_ids", "filament_vendor", "filament_type",
+                                "filament_colour", "filament_multi_colour", TEMPERATURE):
+                        self.assertEqual(project[key], [source[key][i] for i in output], key)
+                    self.assertEqual(project[OWNERS], [str(i + 1) for i in range(len(output)) for _ in range(2)])
+                    for key in (VARIANT_NAMES, "nozzle_temperature", "additional_cooling_fan_speed", PAIRS):
+                        self.assertEqual(project[key], projected(source[key], [2] * 9, output), key)
+                    scoped = [0, *[i + 1 for i in output], 10]
+                    self.assertEqual(project["inherits_group"], [source["inherits_group"][i] for i in scoped])
+                    differences = [source[DIFFERENCES][i] for i in scoped]
+                    self.assertEqual(tokens(project[DIFFERENCES][0]), tokens(differences[0]) | {"wall_loops"})
+                    self.assertEqual(project[DIFFERENCES][1:], differences[1:])
+                    self.assertEqual(project[MATRIX], [source[MATRIX][9 * i + j] for i in output for j in output])
+                    self.assertEqual(project["wall_loops"], "4")
+                    for key in ("outer_wall_speed", "nozzle_diameter", "print_extruder_id", "curr_bed_type", "version"):
+                        self.assertEqual(project[key], source[key], key)
+
+    def test_corrupt_scopes_report_producer_and_both_slot_counts(self):
+        self.project[DIFFERENCES].pop()
+        for hardware in ("preserve_source", "target_binding"):
+            with self.subTest(hardware=hardware):
+                with self.assertRaises(fatcat.ProjectValidationError) as raised:
+                    fatcat.compose_project_settings(self.project, self.request(list(range(7)), hardware=hardware))
+                detail = raised.exception.detail
+                self.assertEqual((detail["kind"], detail["source_slicer"], detail["source_version"]),
+                                 ("template_layout_error", "OrcaSlicer", "2.5.1"))
+                self.assertEqual((detail["field"], detail["domain"], detail["actual_length"],
+                                  detail["source_slots"], detail["target_slots"]),
+                                 (DIFFERENCES, "scoped_metadata", 10, 9, 7))
+
+    def test_legacy_scoped_difference_reader_reports_structured_error(self):
+        request = {**self.request(list(range(7))), "slicer_id": "QIDIStudio",
+                   "application_version": "02.07.02.73", "source_version": "02.07.02.73"}
+        request.pop("build_plate_uid")
+        self.project[DIFFERENCES].pop()
+        with self.assertRaises(fatcat.ProjectValidationError) as raised:
+            fatcat.compose_project_settings(self.project, request)
+        detail = raised.exception.detail
+        self.assertEqual((detail["kind"], detail["field"], detail["domain"], detail["actual_length"],
+                          detail["source_slots"], detail["target_slots"], detail["source_version"]),
+                         ("template_layout_error", DIFFERENCES, "scoped_metadata", 10, 9, 7, "02.07.02.73"))
+
+    def test_final_validation_rejects_inconsistent_target_routing(self):
+        # Flash's routing step assigns one variant to each slot after the Orca
+        # template has projected two values per slot. Both input axes are valid.
+        request = {**self.request(list(range(7))), "slicer_id": "FlashStudio",
+                   "application_version": "1.7.19", "source_slicer": "OrcaSlicer",
+                   "source_version": "2.5.1", "preserve_source_material_settings": False}
+        request.pop("build_plate_uid")
+        with self.assertRaises(fatcat.ProjectValidationError) as raised:
+            fatcat.compose_project_settings(self.project, request)
+        detail = raised.exception.detail
+        self.assertEqual((detail["kind"], detail["domain"], detail["actual_length"], detail["target_slots"]),
+                         ("template_layout_error", "material_variant", 14, 7))
+
+    def test_device_widths_follow_the_public_parent_presets(self):
+        self.project["inherits_group"][1:-1] = ["Bambu PLA Basic @BBL P1S 0.4 nozzle"] * 8 + ["Default Filament"]
+        self.project[TEMPERATURE] = [str(i) for i in range(33)]
+        out = fatcat.compose_project_settings(self.project, self.request([8, 0]))["project_settings"]
+        self.assertEqual(out[TEMPERATURE], ["32", "0", "1", "2", "3"])
+
+    def test_native_short_variant_encodings_follow_their_owners(self):
+        self.project["additional_cooling_fan_speed"] = [str(i) for i in range(9)]
+        self.project["nozzle_temperature"] = ["210"]
+        out = fatcat.compose_project_settings(self.project, self.request([8, 2]))["project_settings"]
+        self.assertEqual(out["additional_cooling_fan_speed"], ["8", "2"])
+        self.assertEqual(out["nozzle_temperature"], ["210", "210"])
+
+    def test_single_truncated_scope_is_rejected_without_overrides(self):
+        request = self.request(list(range(7)))
+        del request["process_settings"]
+        self.project[DIFFERENCES] = ["wall_loops"]
+        with self.assertRaises(fatcat.ProjectValidationError) as raised:
+            fatcat.compose_project_settings(self.project, request)
+        self.assertEqual(raised.exception.detail["field"], DIFFERENCES)
+        self.assertEqual(raised.exception.detail["actual_length"], 1)
+
+    def test_unknown_patch_projects_shared_roles_and_refuses_ambiguous_ones(self):
+        request = {**self.request([8, 0]), "source_version": "2.5.2"}
+        del self.project[TEMPERATURE]
+        ambiguous = self.project.pop("additional_cooling_fan_speed")
+        out = fatcat.compose_project_settings(self.project, request)["project_settings"]
+        self.assertEqual(out["filament_ids"], ["ID8", "ID0"])
+        self.assertEqual(out["nozzle_temperature"], projected(self.project["nozzle_temperature"], [2] * 9, [8, 0]))
+        self.project["additional_cooling_fan_speed"] = ambiguous
+        with self.assertRaises(fatcat.ProjectValidationError) as raised:
+            fatcat.compose_project_settings(self.project, request)
+        self.assertEqual(raised.exception.detail["field"], "additional_cooling_fan_speed")
+
+    def test_ownerless_saved_format_requires_one_matrix_plane_per_nozzle(self):
+        project = {"version": "02.08.01.55", "nozzle_diameter": ["0.4", "0.4"],
+                   "filament_settings_id": ["Material A", "Material B"], MATRIX: ["0", "90", "100", "0"]}
+        target = json.dumps({"slicer_id": "OrcaSlicer", "application_version": "2.4.2"})
+        with self.assertRaises(fatcat.ProjectValidationError) as raised:
+            fatcat.read_project_layout(json.dumps(project), target)
+        self.assertEqual((raised.exception.detail["field"], raised.exception.detail["source_version"]),
+                         (MATRIX, "2.5.1"))
+
+
 class OrcaSavedFormatTests(unittest.TestCase):
     target = {"slicer_id": "OrcaSlicer", "application_version": "2.4.2"}
     xml = '<model><metadata name="Application">OrcaSlicer-2.4.2</metadata></model>'
