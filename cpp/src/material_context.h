@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -80,7 +81,8 @@ private:
 std::string compose_project_with_context(nlohmann::json project, nlohmann::json request,
     const nlohmann::json &canonical, const nlohmann::json &target,
     const MaterialContext &materials);
-nlohmann::json compose_source_project(const nlohmann::json &project,
+// Return the planned native slot count for validation after the caller's final overrides.
+std::optional<std::size_t> apply_source_project_settings(nlohmann::json &project,
     const nlohmann::json &request, const nlohmann::json &target, const MaterialContext &materials);
 nlohmann::json prepare_source_merge_project(const nlohmann::json &project,
     const nlohmann::json &snapshot, const MaterialContext &materials);

@@ -6,7 +6,7 @@
 
 namespace fatcat::detail {
 
-enum class SlotDomain { material, variant, owner, device, directory, scoped, pairs, matrix };
+enum class SlotDomain { material, variant, owner, device, directory, scoped, pairs, matrix, unresolved };
 
 [[noreturn]] void throw_slot_layout_error(const SourceDialect &source, std::size_t source_slots,
                                           std::size_t target_slots, std::string_view key, SlotDomain domain,
@@ -39,6 +39,7 @@ public:
                           const SourceDialect &source);
     bool native_variants() const { return native_variants_; }
     const MaterialLayout &ranges(const std::string &key) const;
+    const nlohmann::json &field_values(const nlohmann::json &project, const std::string &key) const;
     MaterialRange range(const std::string &key, std::size_t slot) const;
     nlohmann::json remap_components(const nlohmann::json &value,
                                     const std::vector<std::vector<std::size_t>> &outputs_by_source) const;
@@ -50,12 +51,15 @@ private:
     std::size_t target_slots_;
     bool native_variants_ = false;
     std::map<std::string, std::size_t> lengths_;
+    std::map<std::string, nlohmann::json> decoded_unresolved_;
 };
 
 std::string encode_device_widths(const std::string &key, const MaterialLayout &ranges);
 bool allows_uniform_short_variant(std::string_view key, const nlohmann::json &value);
 void normalize_native_slot_encodings(nlohmann::json &project, const SourceDialect &source,
                                      const MaterialContext &materials);
+void validate_native_slot_output(const nlohmann::json &project, const SourceDialect &source,
+                                 const MaterialContext &materials, std::size_t expected_slots);
 void mark_slot_difference(nlohmann::json &project, std::size_t slot, const std::string &key);
 
 }  // namespace fatcat::detail

@@ -6,7 +6,7 @@
 
 namespace fatcat::detail {
 
-enum class NativeSlotDomain { unknown, material, variant, device, fixed };
+enum class NativeSlotDomain { unknown, material, variant, device, fixed, ambiguous };
 
 constexpr bool is_material_domain(NativeSlotDomain domain) {
     return domain == NativeSlotDomain::material || domain == NativeSlotDomain::variant ||
@@ -18,8 +18,13 @@ NativeSlotDomain native_slot_domain(std::string_view slicer, std::string_view ve
                                     std::string_view key);
 // Return canonical public identifiers for diagnostics; never echo unknown input values.
 std::string_view known_native_release(std::string_view slicer, std::string_view version);
+bool shared_bambu_orca_format(std::string_view version);
+bool legacy_orca_slot_format(std::string_view version);
+bool legacy_orca_printer_option(std::string_view key);
 bool known_native_slicer(std::string_view slicer);
 bool known_native_field(std::string_view key);
+enum class NativeVectorEncoding { none, comma, strings };
+NativeVectorEncoding native_vector_encoding(std::string_view key);
 
 // The width of one device field in an exact native filament preset (or parent).
 // A user preset, an ambiguous native name or an unindexed release has no entry.

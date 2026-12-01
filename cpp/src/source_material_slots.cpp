@@ -593,14 +593,13 @@ json source_project(std::string_view project_json) {
     return project;
 }
 
-std::optional<detail::ProjectLayout> read_material_layout(const json &project, const json &target,
+std::optional<detail::ProjectLayout> read_material_layout(json &project, const json &target,
                                                           const json &selector) {
     const auto dialect = detail::TargetDialect::from_target(target).source(project, selector);
     if (!detail::ProjectLayout::describes(project, selector, dialect)) return std::nullopt;
     const auto materials = detail::MaterialContext::for_target(target);
-    auto source = project;
-    detail::normalize_native_slot_encodings(source, dialect, materials);
-    return detail::ProjectLayout(source, dialect, materials);
+    detail::normalize_native_slot_encodings(project, dialect, materials);
+    return detail::ProjectLayout(project, dialect, materials);
 }
 
 json material_slots(const json &project, std::string_view model_settings_xml,
@@ -837,7 +836,7 @@ std::string extract_source_material_slots(std::string_view project_json,
                                          std::string_view selector_json) {
     const auto target = parse_json(target_json, "target data");
     (void)settings_parts(target);
-    const auto project = source_project(project_json);
+    auto project = source_project(project_json);
     if (detail::prusa::is_target(target)) {
         return detail::prusa::material_slots(detail::prusa::normalized_project(project)).dump();
     }
@@ -911,8 +910,9 @@ std::string read_source_metadata(
     for (const auto *key : {"source_slicer", "source_version"}) {
         if (!selector.contains(key) && identity.at(key).is_string()) selector[key] = identity.at(key);
     }
-    const auto layout = read_material_layout(project, target, selector);
-    const auto slots = material_slots(project, model_settings_xml, settings_document, layout);
+    auto normalized = project;
+    const auto layout = read_material_layout(normalized, target, selector);
+    const auto slots = material_slots(normalized, model_settings_xml, settings_document, layout);
     return json{
         {"project_settings", project},
         {"slots", slots},
@@ -923,7 +923,7 @@ std::string read_source_metadata(
         {"source_root_metadata", source_model == nullptr ? json::object() : metadata_values(source_model)},
         {"model_settings", model_records(settings_document.RootElement())},
         {"slice_headers", slice_headers(slice_info)},
-        {"layout", project_layout(project, target, layout)},
+        {"layout", project_layout(std::move(normalized), target, layout)},
         {"warnings", placement_warnings(placement_json)}
     }.dump();
 }

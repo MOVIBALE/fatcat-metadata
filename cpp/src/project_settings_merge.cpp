@@ -625,6 +625,8 @@ std::vector<std::string> scoped_entries(const MergeProjectSource &source, const 
     auto entries = it->get<std::vector<std::string>>();
     if (legacy_singleton && entries.size() == 1 && (!source.layout || source.layout->source.slicer != "BambuStudio"))
         entries.resize(expected);
+    if (key == "compatible_machine_expression_group" && trailing && entries.size() == expected - 1)
+        entries.emplace_back();  // The compact native encoding omits the empty printer condition.
     if (entries.size() != expected)
         merge_error(source, key, SlotDomain::scoped, "mismatched scoped registration slot count");
     return entries;
@@ -632,10 +634,13 @@ std::vector<std::string> scoped_entries(const MergeProjectSource &source, const 
 
 void merge_scoped_group(json &project, const MergeProjectInputs &inputs, const std::string &key,
                         std::size_t prefix, std::size_t trailing) {
-    const bool any_nonempty = std::any_of(inputs.sources.begin(), inputs.sources.end(), [&](const auto &source) {
+    bool any_nonempty = false;
+    for (const auto &source : inputs.sources) {
         const auto it = source.project.find(key);
-        return it != source.project.end() && !it->empty();
-    });
+        if (it == source.project.end() || it->empty()) continue;
+        any_nonempty = true;
+        if (key == "compatible_machine_expression_group" && it->size() == source.slot_count + 2) trailing = 1;
+    }
     if (!any_nonempty) return;
     std::optional<std::pair<std::string, std::string>> endpoints;
     std::vector<std::optional<std::string>> materials(inputs.logical_by_id.size());

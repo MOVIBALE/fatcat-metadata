@@ -18,6 +18,15 @@ Resolved profile widths include recorded native schema defaults. This runtime
 knowledge is passed directly to composition, source projection and merge; it is
 never inserted into target JSON or exported project metadata.
 
+Regenerate the imported-project slot table with
+`python3 scripts/sync_native_slot_schema.py --bambu BambuStudio --orca OrcaSlicer`.
+The two Git repositories must contain the commits pinned in the script.
+For OrcaSlicer the generator reads the application and saved-format versions
+from `version.inc`, option groups from the native source, and device widths from
+the registered filament profiles. Orca 2.5.1 loads the Orca Filament Library
+before vendor profiles. Exact preset names resolve device widths across that
+inheritance chain, while filament IDs require agreement across matching profiles.
+
 All material array readers use `MaterialLayout` slot ranges. Complete native
 identities and matching total lengths select native groups; otherwise a valid
 equal-width or explicitly allowed singleton shape is used. A mismatched native
