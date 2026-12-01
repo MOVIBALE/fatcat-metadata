@@ -590,7 +590,7 @@ constexpr Field fields[] = {
     {"filament_scarf_seam_type", 74},
     {"filament_self_index", 75},
     {"filament_settings_id", 30},
-    {"filament_shrink", 4},
+    {"filament_shrink", 43},
     {"filament_shrinkage_compensation_xy", 24},
     {"filament_shrinkage_compensation_z", 49},
     {"filament_soluble", 47},
