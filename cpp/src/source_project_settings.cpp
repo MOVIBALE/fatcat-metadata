@@ -383,11 +383,14 @@ void apply_projected_material_overrides(json &project, const json &source, const
     })) return;
     const auto owners = layout.fields.find("filament_self_index");
     for (const auto &[key, field] : layout.fields) {
-        if (field.domain != SlotDomain::material && field.domain != SlotDomain::variant) continue;
+        if (field.domain != SlotDomain::material && field.domain != SlotDomain::variant &&
+            field.domain != SlotDomain::unresolved) continue;
         const auto &values = source.at(key);
         std::map<std::size_t, json> edits;
         for (std::size_t i = 0; i < selections.size(); ++i) {
             if (!selections[i].generates_petg()) continue;
+            // Even an identity plan needs a proven slot range for a generated PETG write.
+            if (field.domain == SlotDomain::unresolved && petg_value(key, nullptr, selections[i]).is_null()) continue;
             const auto slot = plan.source_slots[i];
             const auto encoded = layout.range(key, slot);
             json group;

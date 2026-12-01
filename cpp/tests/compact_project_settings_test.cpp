@@ -5,6 +5,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -945,6 +946,103 @@ void ownerless_orca_default_labels_follow_the_selected_slots() {
            "Orca's default variant label must cover both selected slots");
 }
 
+void identity_petg_edits_require_resolved_temperature_limits() {
+    auto source = two_slot_project();
+    add_two_variants(source);
+    source["nozzle_temperature"] = repeated(4, "210");
+    source["nozzle_temperature_range_low"] = repeated(2, "190");
+    source["nozzle_temperature_range_high"] = repeated(2, "225");
+    for (const auto *mode : {"compact", "preserve"}) {
+        auto request = native_selection(source, {0, 1});
+        request["filament_slot_mode"] = mode;
+        expect(compose(source, request).at("nozzle_temperature_range_high") == repeated(2, "225"),
+               "an unchanged material needs no unresolved-axis write");
+        for (std::size_t slot = 0; slot < 2; ++slot) {
+            auto edit = request;
+            edit["preserve_source_material_settings"] = false;
+            edit["source_materials"][slot]["material_type"] = "PETG";
+            expect_unresolved_field(source, edit, "nozzle_temperature_range_high");
+            edit["source_slicer"] = "OrcaSlicer";
+            edit["source_version"] = "2.5.2";
+            expect_unresolved_field(source, edit, "nozzle_temperature_range_high");
+            for (const auto *producer : {"BambuStudio", "OrcaSlicer"}) {
+                const bool orca = std::string_view(producer) == "OrcaSlicer";
+                edit["source_slicer"] = producer;
+                edit["source_version"] = orca ? "2.5.1" : "02.08.01.55";
+                const auto out = compose(source, edit);
+                json low = json::array(), high = json::array(), temperatures = json::array();
+                for (std::size_t s = 0; s < 2; ++s) {
+                    for (int i = 0; i < (orca ? 2 : 1); ++i) {
+                        low.push_back(s == slot ? "230" : "190");
+                        high.push_back(s == slot ? "270" : "225");
+                    }
+                    for (int i = 0; i < 2; ++i) temperatures.push_back(s == slot ? "255" : "210");
+                }
+                expect(out.at("nozzle_temperature") == temperatures && out.at("nozzle_temperature_range_low") == low &&
+                       out.at("nozzle_temperature_range_high") == high, "thermal values must move with the selected PETG slot");
+            }
+        }
+    }
+    auto reorder = native_selection(source, {1, 0});
+    reorder["preserve_source_material_settings"] = false;
+    reorder["source_materials"][0]["material_type"] = "PETG";
+    expect_unresolved_field(source, reorder, "nozzle_temperature_range_high");
+    source.erase("filament_self_index");
+    source.erase("filament_extruder_variant");
+    source["nozzle_temperature"] = repeated(2, "210");
+    auto ownerless = native_selection(source, {0, 1});
+    ownerless["preserve_source_material_settings"] = false;
+    ownerless["source_materials"][1]["material_type"] = "PETG";
+    expect_unresolved_field(source, ownerless, "nozzle_temperature_range_high");
+}
+
+void orca_short_variant_prefixes_match_explicit_tables() {
+    const json label = "Direct Drive Standard";
+    auto source = two_slot_project();
+    auto request = native_selection(source, {1});
+    request["source_slicer"] = "OrcaSlicer";
+    const auto control = [&] {
+        auto full = source;
+        full["filament_self_index"] = {"1", "2"};
+        full["filament_extruder_variant"] = {label, label};
+        return compose(full, request);
+    }();
+    for (const auto &owners : {json({"1", "2"}), json({"1"})}) {
+        source["filament_self_index"] = owners;
+        source["filament_extruder_variant"] = {label};
+        expect(compose(source, request) == control, "a short owner or label prefix must select the same second slot");
+    }
+    source["filament_self_index"] = {"0"};
+    expect_error([&] { compose(source, request); }, "filament_self_index");
+    add_two_variants(source);
+    source["filament_extruder_variant"] = {label};
+    expect_error([&] { compose(source, request); }, "filament_extruder_variant");
+    source = {{"version", "02.08.01.55"}, {"filament_settings_id", sequence(9, "Material ")},
+              {"filament_colour", repeated(9, "#112233")}, {"filament_extruder_variant", {label, label}}};
+    request = native_selection(source, {8, 0});
+    request["source_slicer"] = "OrcaSlicer";
+    auto reordered = compose(source, request);
+    expect(reordered.at("filament_extruder_variant") == json({label, label}) &&
+           reordered.at("filament_self_index") == json({"1", "2"}), "nine ownerless slots must complete their variant prefix");
+}
+
+void orca_zero_nozzle_routing_matches_an_explicit_zero_per_slot() {
+    auto source = two_slot_project();
+    source["filament_nozzle_map"] = {"0"};
+    auto full = source;
+    full["filament_nozzle_map"] = {"0", "0"};
+    for (const auto &slots : std::vector<std::vector<std::size_t>>{{0, 1}, {1}, {1, 0}}) {
+        auto request = native_selection(source, slots);
+        request["source_slicer"] = "OrcaSlicer";
+        request["filament_slot_mode"] = slots.front() == 0 ? "preserve" : "compact";
+        expect(compose(source, request) == compose(full, request), "the first physical nozzle is a legal short route");
+    }
+    auto request = native_selection(source, {1});
+    request["source_slicer"] = "OrcaSlicer";
+    source["filament_nozzle_map"] = {"9"};
+    expect_error([&] { compose(source, request); }, "filament_nozzle_map");
+}
+
 void orca_cli_archive_defaults_follow_selected_slots() {
     auto source = two_slot_project();
     add_two_variants(source);
@@ -1031,6 +1129,9 @@ int main() {
         {"shared producer format", shared_saved_format_requires_agreement_before_projection},
         {"ownerless unknown Orca patch", ownerless_new_orca_patch_still_checks_ambiguous_axes},
         {"ownerless default variant", ownerless_orca_default_labels_follow_the_selected_slots},
+        {"identity PETG thermal limits", identity_petg_edits_require_resolved_temperature_limits},
+        {"Orca short variant prefixes", orca_short_variant_prefixes_match_explicit_tables},
+        {"Orca zero nozzle route", orca_zero_nozzle_routing_matches_an_explicit_zero_per_slot},
         {"Orca CLI archive defaults", orca_cli_archive_defaults_follow_selected_slots},
         {"legacy aggregated differences", legacy_orca_difference_row_is_split_before_colour_edits},
         {"request source validation", compact_source_requests_validate_meaningful_boundaries},

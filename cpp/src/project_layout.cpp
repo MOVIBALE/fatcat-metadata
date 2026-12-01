@@ -1,6 +1,7 @@
 #include "project_layout.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <functional>
 #include <numeric>
@@ -20,6 +21,19 @@ std::optional<std::size_t> positive(std::string_view text) {
     const auto parsed = std::from_chars(text.data(), end, number);
     if (parsed.ec != std::errc{} || parsed.ptr != end || number == 0) return std::nullopt;
     return number;
+}
+
+std::optional<std::size_t> native_index(const json &value) {
+    if (value.is_number_unsigned()) return value.get<std::size_t>();
+    if (!value.is_string()) return std::nullopt;
+    const auto &s = value.get_ref<const std::string &>();
+    return s == "0" ? std::optional<std::size_t>(0) : positive(s);
+}
+
+std::optional<std::size_t> next_owner(const json &value, std::size_t previous, std::size_t count) {
+    const auto id = native_index(value);
+    if (!id || !*id || *id > count || (*id != previous && *id != previous + 1)) return std::nullopt;
+    return id;
 }
 
 MaterialLayout ranges_from(const Widths &widths) {
@@ -59,6 +73,87 @@ bool field_name(std::string_view text) {
 }
 
 std::size_t length(const json &value) { return value.is_array() ? value.size() : 0; }
+
+// Orca 2.5.1 PrintConfig.hpp: value 4 is reserved in the serialized NozzleVolumeType enum.
+constexpr std::array<std::string_view, 7> orca_volume_types = {
+    "Standard", "High Flow", "Hybrid", "TPU High Flow", "", "E3D High Flow", "Extra High Flow",
+};
+
+std::size_t orca_nozzles_on_extruder(const json &project, std::size_t extruder) {
+    const auto entry = [&](const char *key) -> const json * {
+        const auto it = project.find(key);
+        return it != project.end() && it->is_array() && extruder < it->size() ? &it->at(extruder) : nullptr;
+    };
+    // ToolOrdering::build_nozzle_groups uses the installed volume counts when present,
+    // otherwise the printer's per-extruder nozzle capacity (one by default).
+    const auto *stats = entry("extruder_nozzle_stats");
+    std::map<std::string_view, std::size_t> installed;
+    if (stats && stats->is_string()) {
+        std::string_view remaining = stats->get_ref<const std::string &>();
+        while (!remaining.empty()) {
+            const auto sep = remaining.find('|');
+            const auto token = remaining.substr(0, sep);
+            const auto hash = token.find('#');
+            const auto type = token.substr(0, hash);
+            if (hash != token.npos && !type.empty() &&
+                std::find(orca_volume_types.begin(), orca_volume_types.end(), type) != orca_volume_types.end()) {
+                int count = 0;
+                const auto end = token.data() + token.size();
+                const auto parsed = std::from_chars(token.data() + hash + 1, end, count);
+                if (parsed.ec == std::errc{} && parsed.ptr == end && count >= 0) installed[type] = count;
+            }
+            if (sep == remaining.npos) break;
+            remaining.remove_prefix(sep + 1);
+        }
+    }
+    if (installed.empty()) {
+        const auto *capacity = entry("extruder_max_nozzle_count");
+        return capacity ? native_index(*capacity).value_or(1) : 1;
+    }
+    const auto *volume = entry("nozzle_volume_type");
+    const std::string_view type = volume && volume->is_string() ?
+        std::string_view(volume->get_ref<const std::string &>()) : "Standard";
+    if (type != "Hybrid") return installed[type];
+    std::size_t count = 0;
+    for (const auto &item : installed) count += item.second;
+    return count;
+}
+
+bool orca_short_route(const json &project, std::string_view key, std::size_t index) {
+    if (key == "filament_volume_map") return index < orca_volume_types.size() && !orca_volume_types[index].empty();
+    const auto diameters = project.find("nozzle_diameter");
+    const auto extruders = diameters == project.end() ? 1 : std::max<std::size_t>(1, length(*diameters));
+    if (key == "filament_map") return index > 0 && index <= extruders;
+    // The CLI can serialize PrintConfig's default 1 even on a single-nozzle printer.
+    if (index == 1) return true;
+    for (std::size_t tool = 0; tool < extruders; ++tool) {
+        const auto count = orca_nozzles_on_extruder(project, tool);
+        if (index < count) return true;  // Physical nozzle IDs are zero-based across the toolheads.
+        index -= count;
+    }
+    return false;
+}
+
+void normalize_orca_variant_tables(json &project, std::size_t count) {
+    // Sparse settings fragments without variant metadata keep their implicit single-width layout.
+    if (!project.contains("filament_self_index") && !project.contains("filament_extruder_variant") &&
+        !project.contains("extruder_variant_list")) return;
+    auto &owners = project.emplace("filament_self_index", json::array()).first.value();
+    if (owners.is_array() && owners.size() < count) {
+        // PresetBundle rebuilds a short owner vector as 1..N. Validate supplied IDs first.
+        std::size_t last = 0;
+        for (const auto &entry : owners) {
+            const auto id = next_owner(entry, last, count);
+            if (!id) return;  // ProjectLayout reports the original malformed owner table.
+            last = *id;
+        }
+        owners = json::array();
+        for (std::size_t i = 0; i < count; ++i) owners.push_back(std::to_string(i + 1));
+    }
+    auto &labels = project.emplace("filament_extruder_variant", json::array()).first.value();
+    if (labels.is_array() && labels.size() < count)
+        labels.get_ref<json::array_t &>().resize(count, "Direct Drive Standard");
+}
 
 // The packaged Orca 2.2.4 U1 project has four physical tools and a single
 // material transition plane. Sparse imports can retain a custom version label.
@@ -220,24 +315,19 @@ void normalize_native_slot_encodings(json &project, const SourceDialect &source,
     }
     if (!count) return;
     const bool orca_251 = source.slicer == "OrcaSlicer" && source.version == "2.5.1";
-    if (orca_251 && count > 1) {
-        // CLI exports can retain the single PrintConfig default. PresetBundle::set_num_filaments
-        // fills new slots with extruder 1, nozzle 0 and standard volume (0), keeping slot one's value.
-        constexpr struct { const char *key, *initial, *fill; } routing_defaults[] = {
-            {"filament_map", "1", "1"}, {"filament_nozzle_map", "1", "0"}, {"filament_volume_map", "0", "0"},
-        };
-        for (const auto &[key, initial, fill] : routing_defaults) {
+    if (orca_251) {
+        normalize_orca_variant_tables(project, count);
+        // PresetBundle::set_num_filaments keeps the first route and fills new slots.
+        for (std::string_view key : {"filament_map", "filament_nozzle_map", "filament_volume_map"}) {
             auto values = project.find(key);
-            if (values != project.end() && values->is_array() && values->size() == 1 && values->front() == initial)
-                values->get_ref<json::array_t &>().resize(count, fill);
+            if (count == 1 || values == project.end() || !values->is_array() || values->size() != 1) continue;
+            const auto index = native_index(values->front());
+            if (index && orca_short_route(project, key, *index)) {
+                const int fill = key == "filament_map" ? 1 : 0;
+                const json default_route = values->front().is_string() ? json(std::to_string(fill)) : json(fill);
+                values->get_ref<json::array_t &>().resize(count, default_route);
+            }
         }
-    }
-    if (orca_251 && !project.contains("filament_self_index")) {
-        auto labels = project.find("filament_extruder_variant");
-        // PresetBundle retains the supplied label and fills missing slots with its default.
-        if (labels != project.end() && labels->is_array() && labels->size() == 1 &&
-            labels->front().is_string() && labels->front() != "")
-            labels->get_ref<json::array_t &>().resize(count, "Direct Drive Standard");
     }
     // The native loader completes a truncated tail from the first load/unload pair.
     auto pairs = project.find("flush_volumes_vector");
@@ -331,9 +421,8 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
         std::size_t last = 0;
         if (!owners->is_array()) fail("filament_self_index", SlotDomain::owner, 0, "expected an owner vector");
         for (const auto &entry : *owners) {
-            const auto id = entry.is_string() ? positive(entry.get_ref<const std::string &>()) :
-                entry.is_number_unsigned() ? positive(entry.dump()) : std::nullopt;
-            if (!id || *id > count || (*id != last && *id != last + 1))
+            const auto id = next_owner(entry, last, count);
+            if (!id)
                 fail("filament_self_index", SlotDomain::owner, owners->size(), "owners must be consecutive one-based slots");
             ++widths[*id - 1];
             last = *id;

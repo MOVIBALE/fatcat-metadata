@@ -224,12 +224,17 @@ schema. Without that hint, a changed slot order or count requires both schemas
 to agree on each affected field's axis. An unindexed Orca version uses the
 axes shared by its indexed releases, including when the owner vector is absent.
 A selection that needs an ambiguous axis raises `ProjectValidationError`.
+This also applies to a PETG substitution that writes temperature limits while
+keeping the original slot order and count.
 
 A slot selection moves the material, its nozzle variants, its device settings
 and the corresponding rows and columns of every flush matrix together.
-OrcaSlicer 2.5.1 CLI archives may store singleton routing defaults and four default
-load/unload pairs. The composer expands them to the selected materials and keeps
-the optional printer condition at the end of the machine compatibility group.
+OrcaSlicer 2.5.1 can store short owner and variant tables, a single first-slot route,
+and four default load/unload pairs. The composer completes these before selecting
+materials. A short label list keeps its prefix and gains the default variant for
+missing slots. A single nozzle route keeps its first value and adds zero for each
+remaining slot. The optional printer condition stays at the end of the machine
+compatibility group.
 Bambu 2.9.2 device width directories are rewritten for the output order.
 If a material overrides a device field, its parent's width no longer identifies
 that segment. With one unknown segment the SDK can use the remaining length.

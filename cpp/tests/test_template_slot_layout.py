@@ -771,6 +771,98 @@ class NativeSlotEncodingTests(unittest.TestCase):
                    "preserve_source_material_settings": petg is None, **options}
         return fatcat.compose_project_settings(source, request)["project_settings"]
 
+    def test_identity_petg_edits_require_proven_thermal_axes(self):
+        temp, low, high = "nozzle_temperature", "nozzle_temperature_range_low", "nozzle_temperature_range_high"
+        unknown = {"source_slicer": "OrcaSlicer", "source_version": "2.5.2"}
+        bambu = {"source_slicer": "BambuStudio", "source_version": "02.08.01.55"}
+        for variants in ({}, self.variants):
+            width = 2 if variants else 1
+            source = {**self.base, **variants, temp: ["210"] * (2 * width), low: ["190"] * 2, high: ["225"] * 2}
+            for hints in ({}, unknown, bambu, self.orca):
+                for mode in ("compact", "preserve"):
+                    opts = {**hints, "filament_slot_mode": mode}
+                    with self.subTest(width=width, hints=hints, mode=mode):
+                        unchanged = self.compose(source, (0, 1), **opts)
+                        self.assertEqual([unchanged[k] for k in (temp, low, high)], [source[k] for k in (temp, low, high)])
+                    for slot in (0, 1):
+                        with self.subTest(width=width, hints=hints, mode=mode, slot=slot):
+                            if hints in ({}, unknown):
+                                with self.assertRaises(fatcat.ProjectValidationError) as raised:
+                                    self.compose(source, (0, 1), petg=slot, **opts)
+                                detail = raised.exception.detail
+                                self.assertEqual((detail["kind"], detail["domain"], detail["source_slots"], detail["target_slots"]),
+                                                 ("template_layout_error", "unresolved_slot_axis", 2, 2))
+                                self.assertIn(detail["field"], (low, high))
+                            else:
+                                out = self.compose(source, (0, 1), petg=slot, **opts)
+                                for key, original, value, stride in ((temp, "210", "255", width),
+                                        (low, "190", "230", width if hints == self.orca else 1),
+                                        (high, "225", "270", width if hints == self.orca else 1)):
+                                    self.assertEqual(out[key], [value if i == slot else original for i in (0, 1) for _ in range(stride)])
+        # An unrelated unresolved field can stay verbatim during an identity edit.
+        source = {**self.base, **self.variants, temp: ["210"] * 4, "filament_bridge_speed": ["11", "12", "21", "22"]}
+        self.assertEqual(self.compose(source, (0, 1), petg=1)["filament_bridge_speed"], source["filament_bridge_speed"])
+        for key in (low, high):
+            with self.subTest(key=key):
+                with self.assertRaises(fatcat.ProjectValidationError) as raised:
+                    self.compose({**source, key: ["200"] * 2}, (0, 1), petg=0)
+                self.assertEqual(raised.exception.detail["field"], key)
+        with self.assertRaises(fatcat.ProjectValidationError):
+            self.compose({**self.base, **self.variants, high: ["225"] * 2}, (1, 0), petg=0)
+
+    def test_orca_short_owner_and_label_prefixes_match_full_tables(self):
+        default, other = VARIANTS[:2]
+        for count, owners, labels in ((2, ["1", "2"], [default]), (2, ["1"], [default]),
+                (2, ["1", "2"], [default, default]), (9, None, [default, default]),
+                (9, ["1", "1"], [other, default]), (2, ["1"], []), (2, [], [other])):
+            with self.subTest(count=count, owners=owners, labels=labels):
+                source = {"version": "02.08.01.55", "filament_settings_id": [f"Material {s}" for s in range(count)],
+                          "filament_colour": [f"#{s:02X}2244" for s in range(count)], VARIANT_NAMES: labels}
+                if owners is not None:
+                    source[OWNERS] = owners
+                original = [*labels, *[default] * (count - len(labels))]
+                full = {**source, OWNERS: [str(s + 1) for s in range(count)], VARIANT_NAMES: original}
+                for slots in (tuple(range(count)), (count - 1,), (count - 1, 0)):
+                    actual = self.compose(source, slots, **self.orca)
+                    self.assertEqual(actual, self.compose(full, slots, **self.orca))
+                    self.assertEqual(actual[OWNERS], [str(s + 1) for s in range(len(slots))])
+                    self.assertEqual(actual[VARIANT_NAMES], [original[s] for s in slots])
+        for bad, key in (({OWNERS: ["0"]}, OWNERS), ({OWNERS: ["2"]}, OWNERS), ({OWNERS: ["3"]}, OWNERS),
+                         ({OWNERS: ["bogus"]}, OWNERS), ({OWNERS: [None]}, OWNERS),
+                         ({VARIANT_NAMES: [""]}, VARIANT_NAMES), ({VARIANT_NAMES: [None]}, VARIANT_NAMES),
+                         ({**self.variants, VARIANT_NAMES: [default]}, VARIANT_NAMES),
+                         ({**self.variants, VARIANT_NAMES: [default] * 3}, VARIANT_NAMES)):
+            with self.subTest(bad=bad):
+                with self.assertRaises(fatcat.ProjectValidationError) as raised:
+                    self.compose({**self.base, **bad}, **self.orca)
+                self.assertEqual((raised.exception.detail["kind"], raised.exception.detail["field"]),
+                                 ("template_layout_error", key))
+
+    def test_orca_short_routes_keep_the_first_slot_and_fill_missing_routes(self):
+        nozzle, extruder, volume = "filament_nozzle_map", "filament_map", "filament_volume_map"
+        dual = {"nozzle_diameter": ["0.4", "0.4"]}
+        hybrid = {"nozzle_volume_type": ["Hybrid"], "extruder_max_nozzle_count": ["4"],
+                  "extruder_nozzle_stats": ["Standard#2|High Flow#1"]}
+        three_nozzles = {"extruder_max_nozzle_count": ["3"]}
+        for key, first, fill, hardware in ((nozzle, "0", "0", {}), (nozzle, "1", "0", {}), (nozzle, "1", "0", dual),
+                (nozzle, "2", "0", hybrid), (nozzle, "2", "0", three_nozzles), (nozzle, 0, 0, {}),
+                (extruder, "2", "1", dual), (volume, "1", "0", hybrid), (volume, "6", "0", hybrid)):
+            short = {**self.base, **hardware, key: [first]}
+            control = {**short, key: [first, fill]}
+            for slots, mode in (((0, 1), "preserve"), ((1,), "compact"), ((1, 0), "compact")):
+                with self.subTest(key=key, first=first, hardware=hardware, slots=slots):
+                    opts = {**self.orca, "filament_slot_mode": mode}
+                    out = self.compose(short, slots, **opts)
+                    self.assertEqual(out, self.compose(control, slots, **opts))
+                    self.assertEqual(out[key], [control[key][s] for s in slots])
+        for key, value, hardware in ((nozzle, "9", {}), (nozzle, "-1", {}), (nozzle, "2", dual), (nozzle, "3", hybrid),
+                (nozzle, "3", three_nozzles), (nozzle, "2", {**hybrid, "nozzle_volume_type": ["Standard"]}),
+                (extruder, "0", dual), (extruder, "3", dual), (volume, "4", {}), (volume, "9", {})):
+            with self.subTest(key=key, value=value):
+                with self.assertRaises(fatcat.ProjectValidationError) as raised:
+                    self.compose({**self.base, **hardware, key: [value]}, **self.orca)
+                self.assertEqual((raised.exception.detail["domain"], raised.exception.detail["field"]), ("material", key))
+
     def test_petg_changes_only_the_selected_materials_effective_variant_rows(self):
         fan = "additional_cooling_fan_speed"
         for producer, version, short in (("OrcaSlicer", "2.5.1", ["210"]),
