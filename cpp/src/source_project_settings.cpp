@@ -2,15 +2,16 @@
 
 #include <algorithm>
 #include <cctype>
+#include <locale>
 #include <map>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "fatcat/project_settings.h"
-#include "fatcat/wipe_tower.h"
 #include "difference_index.h"
 #include "filament_projection.h"
 #include "material_context.h"
@@ -379,10 +380,12 @@ bool unresolved_petg_edit(const std::string &key, const json &values, const Mate
     const auto needs_edit = [&](const json &current) {
         const auto replacement = petg_value(key, current, selection);
         if (replacement.is_null() || replacement == current) return false;
-        double before, after;
-        return native_vector_encoding(key) != NativeVectorEncoding::comma ||
-               !parse_finite_decimal_string(text(current), before) ||
-               !parse_finite_decimal_string(text(replacement), after) || before != after;
+        if (native_vector_encoding(key) != NativeVectorEncoding::comma) return true;
+        // PETG temperature targets are coInts. Require the whole token to be an integer.
+        std::istringstream input(text(current));
+        input.imbue(std::locale::classic());
+        int temperature;
+        return !(input >> temperature) || !(input >> std::ws).eof() || replacement != std::to_string(temperature);
     };
     return values.empty() ? needs_edit(nullptr) : std::any_of(values.begin(), values.end(), needs_edit);
 }

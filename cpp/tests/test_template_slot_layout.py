@@ -851,6 +851,43 @@ class NativeSlotEncodingTests(unittest.TestCase):
         self.assertEqual(self.compose({**native, VARIANT_NAMES: label}, (1,)),
                          self.compose({**native, VARIANT_NAMES: [label]}, (1,)))
 
+    def test_unresolved_temperature_limits_require_exact_integers(self):
+        field = "nozzle_temperature_range_high"
+        future = {"source_slicer": "OrcaSlicer", "source_version": "2.5.2"}
+        for hints in ({}, future):
+            for good in (["270", "\t270\r"], " 270 ,270", [270, 270]):
+                with self.subTest(hints=hints, good=good):
+                    self.assertEqual(self.compose({**self.base, field: good}, (0, 1), petg=0, **hints)[field], good)
+            for token in ("270.0", "2.7e2", "269.99999999999999", "27e1", "2700e-1"):
+                for value in (["270", token], f"270,{token}"):
+                    with self.subTest(hints=hints, value=value):
+                        with self.assertRaises(fatcat.ProjectValidationError) as error:
+                            self.compose({**self.base, field: value}, (0, 1), petg=1, **hints)
+                        self.assertEqual((error.exception.detail["kind"], error.exception.detail["domain"],
+                                          error.exception.detail["field"]),
+                                         ("template_layout_error", "unresolved_slot_axis", field))
+        for key, value in (("nozzle_temperature_range_low", "2.3e2"), ("bed_temperature", "7e1")):
+            with self.subTest(field=key):
+                with self.assertRaises(fatcat.ProjectValidationError) as error:
+                    self.compose({**self.base, key: [value, value]}, (0, 1), petg=0, **future)
+                self.assertEqual((error.exception.detail["domain"], error.exception.detail["field"]),
+                                 ("unresolved_slot_axis", key))
+
+    def test_nozzle_route_arrays_trim_the_same_ascii_whitespace_as_csv(self):
+        field = "filament_nozzle_map"
+        for slots in ((0, 1), (1, 0), (1,)):
+            for rows in ([" 0 "], ["\t1\r", "\n\v0\f"]):
+                with self.subTest(slots=slots, rows=rows):
+                    expected = self.compose({**self.base, field: [s.strip() for s in rows]}, slots, **self.orca)
+                    for value in (rows, ",".join(rows)):
+                        self.assertEqual(self.compose({**self.base, field: value}, slots, **self.orca), expected)
+        for token in ("", " \t", " 9 ", "0 0", "\u00a00", "-1", "+0", "00"):
+            with self.subTest(token=token):
+                with self.assertRaises(fatcat.ProjectValidationError) as error:
+                    self.compose({**self.base, field: ["0", token]}, (0,), **self.orca)
+                self.assertEqual((error.exception.detail["kind"], error.exception.detail["field"]),
+                                 ("template_layout_error", field))
+
     def test_invalid_nozzle_routes_are_rejected_at_every_source_position(self):
         field = "filament_nozzle_map"
         for slots, route in ((1, ["9"]), (1, "9"), (1, 9), (2, ["9"]), (2, ["9", "0"]),

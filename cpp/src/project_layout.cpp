@@ -74,6 +74,13 @@ bool field_name(std::string_view text) {
 
 std::size_t length(const json &value) { return value.is_array() ? value.size() : 0; }
 
+std::string_view trim_native_token(std::string_view token) {
+    constexpr std::string_view whitespace = " \t\r\n\f\v";
+    const auto first = token.find_first_not_of(whitespace);
+    if (first == token.npos) return token.substr(0, 0);
+    return token.substr(first, token.find_last_not_of(whitespace) - first + 1);
+}
+
 // ConfigOptionStrings uses a semicolon-separated C-style list. Commas are
 // ordinary characters, and a quoted entry may also include semicolons.
 std::optional<json> native_string_list(std::string_view input) {
@@ -120,10 +127,9 @@ std::optional<json> decode_slot_vector(const json &value, NativeVectorEncoding e
     json rows = json::array();
     while (!input.empty()) {
         const auto end = input.find(',');
-        auto token = input.substr(0, end);
-        const auto first = token.find_first_not_of(" \t\r\n\f\v");
-        if (first == token.npos) return std::nullopt;
-        rows.push_back(std::string(token.substr(first, token.find_last_not_of(" \t\r\n\f\v") - first + 1)));
+        const auto token = trim_native_token(input.substr(0, end));
+        if (token.empty()) return std::nullopt;
+        rows.push_back(std::string(token));
         if (end == input.npos) break;
         input.remove_prefix(end + 1);
     }
@@ -418,7 +424,13 @@ void normalize_native_slot_encodings(json &project, const SourceDialect &source,
         // PresetBundle::set_num_filaments keeps the first route and fills new slots.
         for (std::string_view key : {"filament_map", "filament_nozzle_map", "filament_volume_map"}) {
             auto values = project.find(key);
-            if (count == 1 || values == project.end() || !values->is_array() || values->size() != 1) continue;
+            if (values == project.end() || !values->is_array()) continue;
+            if (key == "filament_nozzle_map") {
+                for (auto &row : *values) {
+                    if (auto *token = row.get_ptr<std::string *>()) *token = trim_native_token(*token);
+                }
+            }
+            if (count == 1 || values->size() != 1) continue;
             const auto index = native_index(values->front());
             if (index && orca_valid_route(project, key, *index)) {
                 const int fill = key == "filament_map" ? 1 : 0;

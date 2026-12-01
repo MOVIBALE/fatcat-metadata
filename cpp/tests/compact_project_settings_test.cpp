@@ -975,6 +975,13 @@ void native_string_vectors_and_aligned_thermal_edits() {
         source[low] = "220,230";
         expect_unresolved_field(source, edit, low);
     }
+    source[low] = repeated(2, "230");
+    source[high] = repeated(2, " 270 ");
+    expect(compose(source, edit).at(high) == source.at(high), "exact integer limits retain their spelling");
+    for (const auto *token : {"2.7e2", "269.99999999999999", "270.0"}) {
+        source[high] = repeated(2, token);
+        expect_unresolved_field(source, edit, high);
+    }
 }
 
 void native_string_labels_and_nozzle_route_bounds() {
@@ -987,6 +994,8 @@ void native_string_labels_and_nozzle_route_bounds() {
     const auto selected = compose(source, request);
     expect(selected.at("filament_extruder_variant") == json::array({"Direct Drive Standard"}) &&
            selected.at("filament_nozzle_map") == json::array({"0"}), "short native string vectors must select slot two");
+    source["filament_nozzle_map"] = {" 1 ", "\t0\r"};
+    expect(compose(source, request) == selected, "padded array routes must select the same nozzle as CSV");
     source["filament_nozzle_map"] = {"0", "9"};
     expect_error([&] { compose(source, request); }, "filament_nozzle_map");
     for (auto &[key, value] : source.items()) {
