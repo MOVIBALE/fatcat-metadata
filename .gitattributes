@@ -3,7 +3,7 @@
 
 # These upstream snapshots are verified against their original byte hashes.
 licenses/third-party/** -text !eol whitespace=cr-at-eol
-compatibility/current-src/native-project-sources/profiles/** -text !eol
+compatibility/current-src/native-project-sources/profiles/** -text !eol whitespace=cr-at-eol
 
 # Keep the root license in the standard LF text form.
 /LICENSE text eol=lf

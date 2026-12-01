@@ -1,15 +1,49 @@
 #include "material_context.h"
 #include "project_layout.h"
 
+#include <algorithm>
+#include <charconv>
 
 namespace fatcat::detail {
+namespace {
+
+std::optional<MaterialLayout> segmented_layout(const nlohmann::json &steps,
+                                              std::size_t count, std::size_t values) {
+    if (!steps.is_array() || (steps.size() != count && steps.size() != 1)) return std::nullopt;
+    MaterialLayout result;
+    result.native_groups = true;
+    std::size_t offset = 0;
+    for (std::size_t slot = 0; slot < count; ++slot) {
+        const auto &step = steps.at(steps.size() == 1 ? 0 : slot);
+        const auto text = step.is_string() ? step.get<std::string>() : step.dump();
+        std::size_t width = 0;
+        const auto end = text.data() + text.size();
+        const auto parsed = std::from_chars(text.data(), end, width);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || !width) return std::nullopt;
+        if (steps.size() == 1 && count > 1 && width != 1) return std::nullopt;
+        // The native writer can save a shared standard-flow default as a singleton.
+        if (values == 1 && width == 1) {
+            result.slots.push_back({0, 1});
+        } else {
+            if (width > values - offset) return std::nullopt;
+            result.slots.push_back({offset, width});
+            offset += width;
+        }
+    }
+    if (offset != values && !(offset == 0 && values == 1)) return std::nullopt;
+    return result;
+}
+
+}  // namespace
+
 MaterialContext::MaterialContext(const nlohmann::json &snapshot) {
     for (const auto &rule : snapshot.at("array_rules")) {
         if (rule.value("merged_only", false)) continue;
         for (const auto &key : rule.at("keys")) {
             rules_[key.get<std::string>()] = {
                 rule.value("material_source_override", false),
-                rule.value("selection", std::string()), rule.value("group_size", std::size_t{1})};
+                rule.value("selection", std::string()), rule.value("group_size", std::size_t{1}),
+                rule.value("segment_lengths", std::string())};
         }
     }
     const auto defaults = snapshot.find("native_schema_defaults");
@@ -56,7 +90,15 @@ void MaterialContext::complete_defaults(nlohmann::json &project) const {
         auto value = project.find(key);
         if (value == project.end() || (value->is_array() && value->empty())) {
             auto values = nlohmann::json::array();
-            for (std::size_t slot = 0; slot < count; ++slot) {
+            std::size_t rows = count;
+            const auto rule = rules_.find(key);
+            if (rule != rules_.end() && !rule->second.segment_lengths.empty() &&
+                project.contains("filament_flow_support") && project.contains(rule->second.segment_lengths)) {
+                rows = 0;
+                for (const auto &range : layout(project, "filament_flow_support", count).slots)
+                    rows += range.size;
+            }
+            for (std::size_t row = 0; row < rows; ++row) {
                 for (const auto &entry : fallback) values.push_back(entry);
             }
             project[key] = std::move(values);
@@ -71,6 +113,33 @@ void MaterialContext::complete_defaults(nlohmann::json &project) const {
                 *value = nlohmann::json::array_t(count, value->front());
             }
         }
+    }
+}
+
+void MaterialContext::compose_profile_segments(nlohmann::json &profile) const {
+    const auto axis = rules_.find("filament_flow_support");
+    if (axis == rules_.end() || axis->second.segment_lengths.empty()) return;
+    // Snapmaker PresetBundle::full_fff_config stores every declared flow mode.
+    // Missing rows repeat the first value, in the original preset order.
+    auto &labels = profile["filament_flow_support"];
+    if (labels.is_null() || (labels.is_array() && labels.empty())) labels = {"standard"};
+    if (!labels.is_array() || !std::all_of(labels.begin(), labels.end(), [](const auto &v) {
+            return v.is_string() && !v.template get_ref<const std::string &>().empty();
+        })) throw ProjectSettingsError("invalid filament_flow_support in native material preset");
+    const auto width = labels.size();
+    profile[axis->second.segment_lengths] = {std::to_string(width)};
+    for (const auto &[key, rule] : rules_) {
+        if (rule.segment_lengths.empty() || key == "filament_flow_support") continue;
+        auto found = profile.find(key);
+        if (found == profile.end() || (found->is_array() && found->empty())) {
+            if (!defaults_.contains(key)) continue;
+            profile[key] = defaults_.at(key);
+            found = profile.find(key);
+        }
+        if (!found->is_array() || found->empty())
+            throw ProjectSettingsError("expected a native filament flow vector for " + key);
+        const auto first = found->front();
+        found->get_ref<nlohmann::json::array_t &>().resize(width, first);
     }
 }
 
@@ -95,6 +164,20 @@ MaterialLayout MaterialContext::layout(const nlohmann::json &project, const std:
             "source values do not match the native preset or declared slot groups", rules_.count(key) != 0);
     };
     if (value == project.end() || !value->is_array() || value->empty() || count == 0) return fail();
+    if (key == "filament_flow_step_size" && rules_.count(key) && value->size() == 1 &&
+        (value->front() == "1" || value->front() == 1)) {
+        MaterialLayout result;
+        result.slots.assign(count, {0, 1});
+        return result;
+    }
+    const auto rule = rules_.find(key);
+    if (rule != rules_.end() && !rule->second.segment_lengths.empty()) {
+        const auto steps = project.find(rule->second.segment_lengths);
+        if (steps != project.end()) {
+            auto result = segmented_layout(*steps, count, value->size());
+            return result ? std::move(*result) : fail();
+        }
+    }
     const auto widths = native_widths_.find(key);
     const auto identities = project.find("filament_settings_id");
     if (widths != native_widths_.end() && identities != project.end() &&
@@ -114,7 +197,6 @@ MaterialLayout MaterialContext::layout(const nlohmann::json &project, const std:
         }
     }
     const bool singleton = broadcast && value->size() == 1;
-    const auto rule = rules_.find(key);
     const auto width_hint = declared_width > 1 || rule == rules_.end() ? declared_width : rule->second.group_size;
     std::size_t width = 1;
     if (!singleton && value->size() != count) {

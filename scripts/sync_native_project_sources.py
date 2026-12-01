@@ -421,26 +421,52 @@ def _source_entry(catalog: ProfileCatalog, row: dict[str, Any], target: dict[str
     return entry
 
 
-def _application_roots(values: list[str]) -> dict[str, Path]:
+def _roots(values: list[str], option: str) -> dict[str, Path]:
     result: dict[str, Path] = {}
     for value in values:
         slicer, separator, path = value.partition("=")
         if not separator or not slicer or not path:
-            raise ValueError("--application-root must be SLICER_ID=APP_BUNDLE_PATH")
+            raise ValueError(f"{option} must be SLICER_ID=PATH")
         if slicer in result:
-            raise ValueError(f"duplicate application root for {slicer}")
+            raise ValueError(f"duplicate {option} for {slicer}")
         result[slicer] = Path(path).expanduser().resolve()
     return result
 
 
+def _profiles_root(slicer: str, app: Path, override: Path | None) -> Path:
+    root = override if override is not None else app / "Contents/Resources/profiles"
+    if not root.is_dir():
+        raise ValueError(f"native profiles root is missing: {root}")
+    pack = SUPPORTED_TARGETS[slicer].get("profile_pack")
+    if pack is None:
+        if override is not None:
+            raise ValueError(f"{slicer}: an external profile root requires a pinned vendor pack")
+        return root
+    vendor, expected = pack["vendor"], pack["version"]
+    manifest = root / f"{vendor}.json"
+    identity = _load_json(manifest, native_profile=True) if manifest.is_file() else {}
+    if (identity.get("name"), identity.get("version")) != (vendor, expected):
+        raise ValueError(f"{slicer}: expected {vendor} preset pack {expected} at {root}; "
+                         f"pass --profiles-root {slicer}=PATH for the official update")
+    return root
+
+
 def _copy_profile(app_profiles: Path, output_root: Path, slicer: str,
-                  relative_path: str) -> str:
+                  relative_path: str, bundled_profiles: Path | None = None) -> str:
     parts = _safe_relative(relative_path)
     source = app_profiles.joinpath(*parts)
     resolved_root = app_profiles.resolve(strict=True)
     resolved_source = source.resolve(strict=True)
     if not resolved_source.is_file() or not resolved_source.is_relative_to(resolved_root):
         raise ValueError(f"native profile source must be a regular file below its profile root: {source}")
+    if bundled_profiles is not None:
+        bundled = bundled_profiles.joinpath(*parts).resolve()
+        if bundled.is_relative_to(bundled_profiles.resolve()) and bundled.is_file():
+            # OTA archives and the macOS bundle can differ only in line endings.
+            # Keep the exact bundled bytes in that case; never reserialize vendor JSON.
+            original = bundled.read_bytes().replace(b"\r\n", b"\n")
+            if original == resolved_source.read_bytes().replace(b"\r\n", b"\n"):
+                resolved_source = bundled
     relative = PurePosixPath("profiles", slicer, *parts).as_posix()
     _safe_relative(relative)
     destination = output_root.joinpath(*PurePosixPath(relative).parts)
@@ -473,7 +499,8 @@ def _report_exact_unavailable(rows: list[dict[str, Any]], slicer: str,
 
 
 def _write_tree(stage: Path, rows: list[dict[str, Any]], roots: dict[str, Path],
-                targets: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+                targets: dict[str, dict[str, Any]],
+                profile_roots: dict[str, Path] | None = None) -> list[dict[str, Any]]:
     profiles_output = stage / "profiles"
     profiles_output.mkdir(parents=True)
     references: dict[str, dict[str, str]] = {}
@@ -487,9 +514,7 @@ def _write_tree(stage: Path, rows: list[dict[str, Any]], roots: dict[str, Path],
             raise ValueError(
                 f"{slicer_id}: installed application version {actual} does not match pinned target {expected}"
             )
-        app_profiles = application_root / "Contents/Resources/profiles"
-        if not app_profiles.is_dir():
-            raise ValueError(f"native profiles root is missing: {app_profiles}")
+        app_profiles = _profiles_root(slicer_id, application_root, (profile_roots or {}).get(slicer_id))
 
         catalog = ProfileCatalog(app_profiles)
         target = targets[slicer_id]
@@ -528,8 +553,12 @@ def _write_tree(stage: Path, rows: list[dict[str, Any]], roots: dict[str, Path],
         for edges in links.values():
             source_paths.update(edges.values())
 
+        bundled_profiles = (
+            application_root / "Contents/Resources/profiles"
+            if profile_roots and slicer_id in profile_roots else None
+        )
         for path in sorted(source_paths):
-            _copy_profile(app_profiles, stage, slicer_id, path)
+            _copy_profile(app_profiles, stage, slicer_id, path, bundled_profiles)
         for from_path, edges in links.items():
             output_from = PurePosixPath("profiles", slicer_id, from_path).as_posix()
             references[output_from] = {
@@ -598,7 +627,7 @@ def _merge_source_indexes(previous: dict[str, Any], staged: dict[str, Any],
                                  if not path.startswith(prefixes)} | set(staged["profile_files"])),
         "references": {
             **{path: edges for path, edges in previous.get("references", {}).items()
-               if not path.startswith(prefixes)},
+               if not path.startswith(prefixes) or path in staged["references"]},
             **staged["references"],
         },
         "compatibility_project_files": sorted({
@@ -609,7 +638,7 @@ def _merge_source_indexes(previous: dict[str, Any], staged: dict[str, Any],
 
 
 def sync(application_roots: dict[str, Path], *, dry_run: bool = False,
-         slicers: set[str] | None = None) -> int:
+         slicers: set[str] | None = None, profile_roots: dict[str, Path] | None = None) -> int:
     source_map = _load_json(SOURCE_MAP_PATH)
     rows = source_map.get("machine_profiles")
     if source_map.get("schema_version") != 1 or not isinstance(rows, list):
@@ -623,6 +652,8 @@ def sync(application_roots: dict[str, Path], *, dry_run: bool = False,
         rows = [row for row in rows if row["slicer_id"] in slicers]
     missing_roots = sorted(set(required) - application_roots.keys())
     unexpected_roots = sorted(application_roots.keys() - set(required))
+    if profile_roots and not profile_roots.keys() <= set(required):
+        raise ValueError(f"unexpected profile roots: {', '.join(sorted(profile_roots.keys() - set(required)))}")
     if missing_roots or unexpected_roots:
         details = []
         for slicer in missing_roots:
@@ -654,7 +685,7 @@ def sync(application_roots: dict[str, Path], *, dry_run: bool = False,
     with tempfile.TemporaryDirectory(prefix=".native-project-sources-", dir=stage_parent) as temp_dir:
         stage = Path(temp_dir) / "package"
         stage.mkdir()
-        reports = _write_tree(stage, rows, application_roots, targets)
+        reports = _write_tree(stage, rows, application_roots, targets, profile_roots)
         staged_index = _load_json(stage / "source-index.json")
         profile_count = len(staged_index["profile_files"])
         if dry_run:
@@ -716,10 +747,13 @@ def main() -> int:
         metavar="SLICER_ID=APP_BUNDLE_PATH",
         help="installed slicer .app root; repeat once for each pinned target",
     )
+    parser.add_argument("--profiles-root", action="append", default=[], metavar="SLICER_ID=PATH",
+                        help="directory containing the pinned vendor preset update and its manifest")
     args = parser.parse_args()
     try:
-        return sync(_application_roots(args.application_root), dry_run=args.dry_run,
-                    slicers=set(args.slicer) if args.slicer else None)
+        return sync(_roots(args.application_root, "--application-root"), dry_run=args.dry_run,
+                    slicers=set(args.slicer) if args.slicer else None,
+                    profile_roots=_roots(args.profiles_root, "--profiles-root"))
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"native source sync failed: {error}", file=sys.stderr)
         return 2

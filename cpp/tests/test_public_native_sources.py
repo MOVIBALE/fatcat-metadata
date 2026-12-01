@@ -32,6 +32,60 @@ TARGET_FILES = {
 
 
 class PublicNativeSourceTests(unittest.TestCase):
+    def test_snapmaker_u1_waits_for_the_selected_tool_at_each_nozzle_size(self):
+        materials = {
+            "0.2": "Snapmaker PLA Matte @U1 0.2 nozzle",
+            "0.4": "Snapmaker PLA Glow @U1 0.4 nozzle",
+            "0.6": "Generic PLA @U1 0.6 nozzle",
+            "0.8": "Generic PLA @U1 0.8 nozzle",
+        }
+        for diameter, material in materials.items():
+            with self.subTest(diameter=diameter):
+                project = fatcat.compose_project_settings({
+                    "slicer_id": "SnapmakerOrca", "application_version": "2.4.1",
+                    "project_source": "fatcat_native", "machine_uid": "snapmaker:u1",
+                    "nozzle_uid": f"nozzle:{diameter}mm", "build_plate_uid": "plate:textured-pei",
+                    "source_materials": [{"name": "PLA", "colour": "#FFFFFF",
+                                          "native_filament_profile_name": material}],
+                })["project_settings"]
+                script = project["change_filament_gcode"].replace(r'\"', '"')
+                for temperature in ("first_layer_temperature", "temperature"):
+                    self.assertIn(f'"M109 S" + {temperature}[next_extruder] + " T" + next_extruder', script)
+                if diameter in ("0.2", "0.4"):
+                    self.assertEqual(project["filament_flow_step_size"], ["2"])
+                    self.assertEqual(project["filament_flow_support"], ["standard", "high_flow"])
+                    self.assertEqual(project["filament_minimal_purge_on_wipe_tower"], ["15", "15"])
+
+    def test_snapmaker_mixed_flow_segments_follow_materials_on_template_reorder(self):
+        glow = "Snapmaker PLA Glow @U1 0.4 nozzle"
+        basic = "Snapmaker PLA Basic @U1"
+        materials = [
+            {"name": "PLA", "colour": colour, "native_filament_profile_name": name}
+            for name, colour in ((glow, "#FFFFFF"), (basic, "#4455FF"))
+        ]
+        target = {"slicer_id": "SnapmakerOrca", "application_version": "2.4.1",
+                  "machine_uid": "snapmaker:u1", "nozzle_uid": NOZZLE_UID,
+                  "build_plate_uid": "plate:textured-pei"}
+        source = fatcat.compose_project_settings({
+            **target, "project_source": "fatcat_native", "source_materials": materials,
+        })["project_settings"]
+        self.assertEqual(source["filament_flow_step_size"], ["2", "1"])
+        self.assertEqual(source["additional_cooling_fan_speed"][:2], ["80", "100"])
+        self.assertEqual(source["filament_flow_ratio"][:2], ["0.97", "0.98"])
+        # User templates can use local preset names unknown to the SDK.
+        source["filament_settings_id"] = ["Custom Glow", "Custom Basic"]
+        ordered = fatcat.compose_project_settings(source, {
+            **target, "hardware_mode": "preserve_source", "material_mode": "preserve_template",
+            "preserve_source_material_settings": True, "filament_slot_mode": "compact",
+            "default_filament_source_slot": 1, "filament_source_slots": [1, 0],
+            "source_materials": list(reversed(materials)),
+            "filament_colour": [m["colour"] for m in reversed(materials)],
+        })["project_settings"]
+        self.assertEqual(ordered["filament_flow_step_size"], ["1", "2"])
+        self.assertEqual(ordered["filament_flow_support"], ["standard", "standard", "high_flow"])
+        for key in ("additional_cooling_fan_speed", "filament_flow_ratio", "nozzle_temperature"):
+            self.assertEqual(ordered[key], [source[key][2], *source[key][:2]], key)
+
     def test_orca_tower_layout_uses_the_process_prime_volume(self):
         selector = {"slicer_id": "OrcaSlicer", "application_version": "2.4.2"}
         settings = fatcat.compose_project_settings({

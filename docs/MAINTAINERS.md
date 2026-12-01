@@ -118,8 +118,18 @@ python3 scripts/sync_native_project_sources.py \
   --application-root 'ElegooSlicer=/Applications/ElegooSlicer.app' \
   --application-root 'AnycubicSlicerNext=/Applications/AnycubicSlicerNext.app' \
   --application-root 'FlashStudio=/Applications/Flash Studio.app' \
-  --application-root 'SnapmakerOrca=/Applications/Snapmaker Orca.app'
+  --application-root 'SnapmakerOrca=/Applications/Snapmaker Orca.app' \
+  --profiles-root "SnapmakerOrca=$HOME/Library/Application Support/Snapmaker_Orca/system"
 ```
+
+Snapmaker Orca 2.4.1 offers its U1 preset pack independently of application updates.
+Install Snapmaker pack `02.03.04.05` in that application, then point `--profiles-root`
+to the directory containing `Snapmaker.json` and the adjacent `Snapmaker/` folder.
+This vendor revision restores the temperature wait at tool changes and corrects
+minimum purge volumes. The updater checks both the application and the preset pack
+version before copying any files. Other application snapshots use their bundled profiles.
+When the OTA and app copies differ only in line endings, the importer keeps the
+original app file. For changed or new presets it copies the OTA file byte for byte.
 
 The updater verifies each exact application version, copies machine/process/
 material profile files and their exact inheritance/include closure, and writes

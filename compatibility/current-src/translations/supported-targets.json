@@ -40,6 +40,7 @@
       "slicer_id": "SnapmakerOrca",
       "application_version": "2.4.1",
       "filename": "snapmaker-orca-2.4.1.json",
+      "profile_pack": {"vendor": "Snapmaker", "version": "02.03.04.05"},
       "template_import": true
     },
     {

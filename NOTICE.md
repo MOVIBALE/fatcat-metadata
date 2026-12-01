@@ -33,7 +33,7 @@ its content hash is recorded in the source descriptor.
 | ElegooSlicer 1.5.3.5 | [ElegooOfficial/ElegooSlicer](https://github.com/ElegooOfficial/ElegooSlicer) | [AGPL-3.0](licenses/third-party/slicer-profiles/elegooslicer/LICENSE.txt) |
 | Anycubic Slicer Next 2.0.0.6 | [ANYCUBIC-3D/AnycubicSlicerNext](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext) | [AGPL-3.0](licenses/third-party/slicer-profiles/anycubic-slicer-next/LICENSE.txt) |
 | Flash Studio 1.7.18 | [FlashForge/Orca-Flashforge](https://github.com/FlashForge/Orca-Flashforge) | [AGPL-3.0](licenses/third-party/slicer-profiles/flash-studio/LICENSE.txt) |
-| Snapmaker Orca 2.4.0 | [Snapmaker/OrcaSlicer](https://github.com/Snapmaker/OrcaSlicer) | [AGPL-3.0](licenses/third-party/slicer-profiles/snapmaker-orca/LICENSE.txt) |
+| Snapmaker Orca 2.4.1, official in-app preset pack 02.03.04.05 | [Snapmaker/OrcaSlicer](https://github.com/Snapmaker/OrcaSlicer) | [AGPL-3.0](licenses/third-party/slicer-profiles/snapmaker-orca/LICENSE.txt) |
 | PrusaSlicer 3.0.0-alpha12 | [prusa3d/PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) | [AGPL-3.0](licenses/third-party/slicer-profiles/prusaslicer/LICENSE) |
 
 The QIDI repository's license file is preserved verbatim because its copyright
