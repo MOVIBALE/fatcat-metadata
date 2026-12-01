@@ -847,6 +847,7 @@ void test_variant_shape_and_plate_support_are_machine_specific() {
            "array length or another machine's shape collapsed an undeclared field");
     target["machine_bindings"][0]["first_variant_per_slot_keys"] = json::array();
     json expected = source;
+    expected["prime_volume"] = "45";
     expected["wipe_tower_wall_type"] = "rib";
     expected["wipe_tower_rib_width"] = "8";
     expected["wipe_tower_extra_rib_length"] = "0";
