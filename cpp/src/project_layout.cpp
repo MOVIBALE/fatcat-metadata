@@ -220,6 +220,18 @@ void normalize_native_slot_encodings(json &project, const SourceDialect &source,
     }
     if (!count) return;
     const bool orca_251 = source.slicer == "OrcaSlicer" && source.version == "2.5.1";
+    if (orca_251 && count > 1) {
+        // CLI exports can retain the single PrintConfig default. PresetBundle::set_num_filaments
+        // fills new slots with extruder 1, nozzle 0 and standard volume (0), keeping slot one's value.
+        constexpr struct { const char *key, *initial, *fill; } routing_defaults[] = {
+            {"filament_map", "1", "1"}, {"filament_nozzle_map", "1", "0"}, {"filament_volume_map", "0", "0"},
+        };
+        for (const auto &[key, initial, fill] : routing_defaults) {
+            auto values = project.find(key);
+            if (values != project.end() && values->is_array() && values->size() == 1 && values->front() == initial)
+                values->get_ref<json::array_t &>().resize(count, fill);
+        }
+    }
     if (orca_251 && !project.contains("filament_self_index")) {
         auto labels = project.find("filament_extruder_variant");
         // PresetBundle retains the supplied label and fills missing slots with its default.
@@ -229,7 +241,12 @@ void normalize_native_slot_encodings(json &project, const SourceDialect &source,
     }
     // The native loader completes a truncated tail from the first load/unload pair.
     auto pairs = project.find("flush_volumes_vector");
-    if (pairs != project.end() && pairs->is_array() && pairs->size() > count && pairs->size() < 2 * count) {
+    if (orca_251 && pairs != project.end() && pairs->is_array() && pairs->size() == 8 &&
+        std::all_of(pairs->begin(), pairs->end(), [](const auto &v) { return v == "140" || v == 140; })) {
+        // The CLI can serialize PrintConfig's four default pairs for any palette size.
+        const auto fill = pairs->front();
+        pairs->get_ref<json::array_t &>().resize(2 * count, fill);
+    } else if (pairs != project.end() && pairs->is_array() && pairs->size() > count && pairs->size() < 2 * count) {
         const auto first_pair = json::array({pairs->at(0), pairs->at(1)});
         while (pairs->size() < 2 * count) pairs->push_back(first_pair[pairs->size() % 2]);
     }
@@ -374,10 +391,11 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
         MaterialLayout layout;
         if (key == "inherits_group" || key == "different_settings_to_system" ||
             key == "compatible_machine_expression_group") {
-            const auto size = count + (key == "compatible_machine_expression_group" ? 1 : 2);
+            // PresetBundle writes process and filament conditions and can also serialize the printer row.
+            const bool valid_size = n == count + 2 || (key == "compatible_machine_expression_group" && n == count + 1);
             // Native defaults can leave the whole registration vector empty.
             if (value.is_array() && value.empty()) continue;
-            if (!value.is_array() || n != size ||
+            if (!value.is_array() || !valid_size ||
                 !std::all_of(value.begin(), value.end(), [](const auto &v) { return v.is_string(); }))
                 fail(key, SlotDomain::scoped, n, "inconsistent process, filament and machine entries");
             domain = SlotDomain::scoped;

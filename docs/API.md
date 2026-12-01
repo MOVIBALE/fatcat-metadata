@@ -227,6 +227,9 @@ A selection that needs an ambiguous axis raises `ProjectValidationError`.
 
 A slot selection moves the material, its nozzle variants, its device settings
 and the corresponding rows and columns of every flush matrix together.
+OrcaSlicer 2.5.1 CLI archives may store singleton routing defaults and four default
+load/unload pairs. The composer expands them to the selected materials and keeps
+the optional printer condition at the end of the machine compatibility group.
 Bambu 2.9.2 device width directories are rewritten for the output order.
 If a material overrides a device field, its parent's width no longer identifies
 that segment. With one unknown segment the SDK can use the remaining length.

@@ -808,6 +808,7 @@ void orca_251_preserved_source_projects_native_axes_before_process_overrides() {
         {"filament_self_index", json::array()}, {"filament_extruder_variant", json::array()},
         {"different_settings_to_system", repeated(11, "")}, {"inherits_group", sequence(11, "Parent ")},
         {"additional_cooling_fan_speed", sequence(18, "")}, {"flush_volumes_matrix", sequence(81, "")},
+        {"flush_volumes_vector", repeated(8, "140")},
     };
     for (int slot = 1; slot <= 9; ++slot) {
         for (const auto *variant : {"Direct Drive Standard", "Direct Drive High Flow"}) {
@@ -831,6 +832,7 @@ void orca_251_preserved_source_projects_native_axes_before_process_overrides() {
            "both extruder variants must follow the selected material");
     expect(result.at("flush_volumes_matrix").size() == 49 && result.at("flush_volumes_matrix").at(1) == "79",
            "the flush matrix must project both selected axes");
+    expect(result.at("flush_volumes_vector") == repeated(14, "140"), "the native flush default must cover all seven pairs");
     source["different_settings_to_system"].erase(1);
     try {
         compose(source, request);
@@ -943,6 +945,23 @@ void ownerless_orca_default_labels_follow_the_selected_slots() {
            "Orca's default variant label must cover both selected slots");
 }
 
+void orca_cli_archive_defaults_follow_selected_slots() {
+    auto source = two_slot_project();
+    add_two_variants(source);
+    source["compatible_machine_expression_group"] = {"process", "A machine", "B machine", "printer"};
+    source["filament_map"] = {"1"};
+    source["filament_nozzle_map"] = {"1"};
+    source["filament_volume_map"] = {"0"};
+    source["nozzle_volume_type"] = {"Standard"};
+    auto request = native_selection(source, {1, 0});
+    request["source_slicer"] = "OrcaSlicer";
+    const auto out = compose(source, request);
+    expect(out.at("compatible_machine_expression_group") == json({"process", "B machine", "A machine", "printer"}),
+           "machine expressions must retain both endpoints while reordering materials");
+    expect(out.at("filament_map") == json({"1", "1"}) && out.at("filament_nozzle_map") == json({"0", "1"}) &&
+           out.at("filament_volume_map") == json({"0", "0"}), "CLI routing defaults must follow the source slot");
+}
+
 void legacy_orca_difference_row_is_split_before_colour_edits() {
     auto source = two_slot_project();
     add_two_variants(source);
@@ -1012,6 +1031,7 @@ int main() {
         {"shared producer format", shared_saved_format_requires_agreement_before_projection},
         {"ownerless unknown Orca patch", ownerless_new_orca_patch_still_checks_ambiguous_axes},
         {"ownerless default variant", ownerless_orca_default_labels_follow_the_selected_slots},
+        {"Orca CLI archive defaults", orca_cli_archive_defaults_follow_selected_slots},
         {"legacy aggregated differences", legacy_orca_difference_row_is_split_before_colour_edits},
         {"request source validation", compact_source_requests_validate_meaningful_boundaries},
     };

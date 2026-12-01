@@ -740,6 +740,17 @@ class OrcaSavedFormatTests(unittest.TestCase):
                                                      ("printer_model", "nozzle_diameter", MATRIX)}}
                 merged = fatcat.compose_project_settings(project, request)["project_settings"]
                 self.assertEqual(merged[self.speeds], project[self.speeds][2:] + other[self.speeds][:2])
+                key = "compatible_machine_expression_group"
+                for left, right in ((["printer"], ["printer"]), ([""], []), ([], [""]), ([], [])):
+                    with self.subTest(left=left, right=right):
+                        first = {**project, key: ["process", "A", "B", *left]}
+                        sources[1]["project_settings"] = {**other, key: ["process", "C", "D", *right]}
+                        out = fatcat.compose_project_settings(first, request)["project_settings"]
+                        self.assertEqual(out[key], ["process", "B", "C", *(left or right)])
+                sources[1]["project_settings"] = {**other, key: ["process", "C", "D", "printer"]}
+                with self.assertRaises(fatcat.ProjectValidationError) as raised:
+                    fatcat.compose_project_settings({**project, key: ["process", "A", "B"]}, request)
+                self.assertEqual(raised.exception.detail["field"], key)
 
 
 class NativeSlotEncodingTests(unittest.TestCase):
@@ -876,6 +887,32 @@ class NativeSlotEncodingTests(unittest.TestCase):
         for labels in ([""], [None]):
             with self.assertRaises(fatcat.ProjectValidationError):
                 self.compose({**self.base, VARIANT_NAMES: labels}, **self.orca)
+
+    def test_native_orca_archive_registration_and_routing_defaults(self):
+        key = "compatible_machine_expression_group"
+        routes = {"filament_map": ["1"], "filament_nozzle_map": ["1"], "filament_volume_map": ["0"]}
+        source = {**self.base, **self.variants, **routes, "nozzle_volume_type": ["Standard"], PAIRS: ["140"] * 8,
+                  key: ["process", "A machine", "B machine", "printer"]}
+        xml = ('<model><metadata name="Application">BambuStudio-02.08.01.55</metadata>'
+               '<metadata name="OrcaSlicer">2.5.1</metadata></model>')
+        snapshot = json.loads(fatcat.read_source_metadata(json.dumps(source), "<config/>", json.dumps(self.target), xml))
+        self.assertEqual((snapshot["source_slicer"], snapshot["source_version"]), ("OrcaSlicer", "2.5.1"))
+        self.assertEqual(snapshot["project_settings"], source)
+        full = {"filament_map": ["1", "1"], "filament_nozzle_map": ["1", "0"], "filament_volume_map": ["0", "0"]}
+        for slots in ((0, 1), (1,), (1, 0)):
+            with self.subTest(slots=slots):
+                out = self.compose(source, slots, **self.orca)
+                self.assertEqual(out[PAIRS], ["140"] * (2 * len(slots)))
+                self.assertEqual(out[key], ["process", *[source[key][i + 1] for i in slots], "printer"])
+                for name, values in full.items():
+                    self.assertEqual(out[name], [values[i] for i in slots])
+        for name in routes:
+            with self.subTest(invalid=name), self.assertRaises(fatcat.ProjectValidationError) as raised:
+                self.compose({**source, name: ["9"]}, **self.orca)
+            self.assertEqual(raised.exception.detail["field"], name)
+        with self.assertRaises(fatcat.ProjectValidationError) as raised:
+            self.compose({**source, key: source[key] + ["extra"]}, **self.orca)
+        self.assertEqual(raised.exception.detail["field"], key)
 
     def test_legacy_combined_differences_are_scoped_before_recolour(self):
         source = {**self.base, **self.variants, "version": "02.06.00.51",
