@@ -5,6 +5,9 @@
 	"from": "system",
 	"setting_id": "EASACFECC2",
 	"instantiation": "true",
+	"filament_density": [
+		"1.13"
+	],
 	"pressure_advance": [
 		"0.04"
 	],
@@ -22,12 +25,6 @@
 	],
 	"filament_max_volumetric_speed": [
 		"18"
-	],
-	"textured_plate_temp": [
-		"100"
-	],
-	"textured_plate_temp_initial_layer": [
-		"100"
 	],
 	"compatible_printers": [
 		"Elegoo Centauri Carbon 2 0.2 nozzle",

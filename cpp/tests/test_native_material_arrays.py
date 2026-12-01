@@ -14,7 +14,7 @@ import fatcat_metadata as fatcat
 def request(machine="creator-5", nozzle="0.4"):
     return {
         "project_source": "fatcat_native", "slicer_id": "FlashStudio",
-        "application_version": "1.7.19", "machine_uid": "flashforge:" + machine,
+        "application_version": "1.7.23", "machine_uid": "flashforge:" + machine,
         "nozzle_uid": "nozzle:" + nozzle + "mm", "build_plate_uid": "plate:textured-pei",
         "source_materials": [{"name": f"PLA {i}", "material_type": "PLA", "colour": colour}
                              for i, colour in enumerate(("#FFFFFF", "#FF0000", "#FFFF00", "#0000FF"))],
@@ -37,7 +37,7 @@ def template_request(slots, hardware_mode="preserve_source"):
 def orca_request(machine, nozzle, materials):
     return {
         "project_source": "fatcat_native", "slicer_id": "OrcaSlicer",
-        "application_version": "2.4.2", "machine_uid": f"bambu-lab:{machine}",
+        "application_version": "2.5.3", "machine_uid": f"bambu-lab:{machine}",
         "nozzle_uid": f"nozzle:{nozzle}mm", "build_plate_uid": "plate:textured-pei",
         "hardware_mode": "preserve_source", "material_mode": "preserve_template",
         "filament_slot_mode": "preserve", "preserve_source_material_settings": True,
@@ -53,10 +53,10 @@ class NativeMaterialArrayTests(unittest.TestCase):
                 request = orca_request("h2d", "0.4", ["PLA"] * count)
                 project = fatcat.compose_project_settings(request)["project_settings"]
                 expected = {
-                    "filament_self_index": [str(i + 1) for i in range(count) for _ in range(2)],
-                    "long_retractions_when_ec": ["1", "1"] * count,
-                    "retraction_distances_when_ec": ["10", "10"] * count,
-                    "volumetric_speed_coefficients": ["0 0 0 0 0 0"] * (2 * count),
+                    "filament_self_index": [str(i + 1) for i in range(count) for _ in range(3)],
+                    "long_retractions_when_ec": ["1"] * (3 * count),
+                    "retraction_distances_when_ec": ["10"] * (3 * count),
+                    "volumetric_speed_coefficients": ["0 0 0 0 0 0"] * (3 * count),
                 }
                 # Give each slot a distinct flush pair so exchanging axes is observable.
                 project["flush_volumes_vector"] = [str(i + 10) for i in range(2 * count)]

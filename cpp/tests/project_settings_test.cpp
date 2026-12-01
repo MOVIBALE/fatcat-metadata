@@ -36,7 +36,7 @@ json canonical_data() {
 json target_data() {
     return json::parse(read_file(
         "compatibility/current-src/translations/targets/"
-        "bambu-studio-02.09.01.70.json"));
+        "bambu-studio-02.09.02.62.json"));
 }
 
 json material_profile(const json &target, const json &binding) {
@@ -127,7 +127,7 @@ json base_project() {
 json request(const std::string &mode) {
     json result = {
         {"slicer_id", "BambuStudio"},
-        {"application_version", "02.09.01.70"},
+        {"application_version", "02.09.02.62"},
         {"machine_uid", "bambu-lab:a1-mini"},
         {"nozzle_uid", "nozzle:0.4mm"},
         {"build_plate_uid", "plate:textured-pei"},
@@ -719,7 +719,7 @@ void test_adapter_boundaries_and_initialization() {
 
 void test_typed_positions_preserve_negative_zero_and_reject_plate_zero() {
     const std::string raw_request = R"json({
-      "slicer_id":"BambuStudio","application_version":"02.09.01.70",
+      "slicer_id":"BambuStudio","application_version":"02.09.02.62",
       "machine_uid":"bambu-lab:a1-mini","nozzle_uid":"nozzle:0.4mm",
       "build_plate_uid":"plate:textured-pei",
       "material_mode":"preserve_template",
@@ -731,7 +731,7 @@ void test_typed_positions_preserve_negative_zero_and_reject_plate_zero() {
            "typed positions must preserve integer negative zero through the composer");
 
     const std::string negative_plate_request = R"json({
-      "slicer_id":"BambuStudio","application_version":"02.09.01.70",
+      "slicer_id":"BambuStudio","application_version":"02.09.02.62",
       "machine_uid":"bambu-lab:a1-mini","nozzle_uid":"nozzle:0.4mm",
       "build_plate_uid":"plate:textured-pei",
       "material_mode":"preserve_template",
@@ -758,7 +758,7 @@ void test_missing_main_colour_is_not_filled_with_fake_tail() {
 }
 
 void test_two_targets_and_material_modes_share_composition() {
-    for (const auto *file : {"bambu-studio-02.09.01.70.json", "orca-slicer-2.4.2.json"}) {
+    for (const auto *file : {"bambu-studio-02.09.02.62.json", "orca-slicer-2.5.3.json"}) {
         const json target = json::parse(read_file(
             std::string("compatibility/current-src/translations/targets/") + file));
         for (const auto *mode : {"preserve_template", "target_native_preset"}) {
@@ -803,7 +803,7 @@ void test_two_targets_and_material_modes_share_composition() {
 
 void test_orca_dual_variants_keep_every_template_slot() {
     const json target = json::parse(read_file(
-        "compatibility/current-src/translations/targets/orca-slicer-2.4.2.json"));
+        "compatibility/current-src/translations/targets/orca-slicer-2.5.3.json"));
     json source = base_project();
     source["filament_flow_ratio"] = json::array({"0.91", "1.1", "0.92", "1.2", "0.93", "1.3", "0.94", "1.4"});
     source["filament_retraction_length"] = json::array({"0.6", "1.6", "0.7", "1.7", "0.8", "1.8", "0.9", "1.9"});
@@ -811,7 +811,7 @@ void test_orca_dual_variants_keep_every_template_slot() {
     source["flush_volumes_matrix"] = json::array({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15});
     json selection = request("preserve_template");
     selection["slicer_id"] = "OrcaSlicer";
-    selection["application_version"] = "2.4.2";
+    selection["application_version"] = "2.5.3";
     selection["filament_colour"] = json::array({"#ABCDEF", "#FEDCBA"});
     const json out = parsed_result(compose(source, selection, canonical_data(), target)).at("project");
     expect(out.at("filament_flow_ratio") == json::array({"0.91", "0.92", "0.93", "0.94"}),
@@ -822,14 +822,14 @@ void test_orca_dual_variants_keep_every_template_slot() {
                out.at("flush_volumes_matrix") == source.at("flush_volumes_matrix"),
            "unknown or square arrays must not be collapsed");
     selection["slicer_id"] = "BambuStudio";
-    selection["application_version"] = "02.09.01.70";
+    selection["application_version"] = "02.09.02.62";
     expect(parsed_result(compose(source, selection)).at("project").at("filament_flow_ratio") ==
                source.at("filament_flow_ratio"), "Bambu grouped values must remain unchanged");
 }
 
 void test_variant_shape_and_plate_support_are_machine_specific() {
     json target = json::parse(read_file(
-        "compatibility/current-src/translations/targets/orca-slicer-2.4.2.json"));
+        "compatibility/current-src/translations/targets/orca-slicer-2.5.3.json"));
     target["machine_bindings"][0]["first_variant_per_slot_keys"] = json::array({"filament_flow_ratio"});
     target["machine_bindings"][0]["supported_build_plate_uids"] = json::array({"plate:textured-pei"});
     json source = base_project();
@@ -838,7 +838,7 @@ void test_variant_shape_and_plate_support_are_machine_specific() {
     source["unknown_2n"] = source.at("filament_flow_ratio");
     json selection = request("preserve_template");
     selection["slicer_id"] = "OrcaSlicer";
-    selection["application_version"] = "2.4.2";
+    selection["application_version"] = "2.5.3";
     const json out = parsed_result(compose(source, selection, canonical_data(), target)).at("project");
     expect(out.at("filament_flow_ratio") == json::array({"0.91", "0.92", "0.93", "0.94"}),
            "declared first-variant field did not preserve every slot");

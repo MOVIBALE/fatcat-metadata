@@ -11,27 +11,41 @@ import fatcat_metadata as fatcat
 
 
 TARGETS = (
-    ("BambuStudio", "02.09.01.70", "bambu-lab:a1", "plate:textured-pei"),
-    ("OrcaSlicer", "2.4.2", "bambu-lab:p1s", "plate:textured-pei"),
+    ("BambuStudio", "02.09.02.62", "bambu-lab:a1", "plate:textured-pei"),
+    ("OrcaSlicer", "2.5.3", "bambu-lab:p1s", "plate:textured-pei"),
     ("QIDIStudio", "02.07.02.73", "qidi:q2", "plate:cool"),
     ("ElegooSlicer", "1.5.3.5", "elegoo:centauri", "plate:cool"),
-    ("AnycubicSlicerNext", "2.0.0.6", "anycubic:kobra-2-pro", "plate:cool"),
-    ("FlashStudio", "1.7.19", "flashforge:ad5x", "plate:textured-pei"),
-    ("SnapmakerOrca", "2.4.1", "snapmaker:u1", "plate:textured-pei"),
+    ("AnycubicSlicerNext", "2.0.0.7", "anycubic:kobra-2-pro", "plate:cool"),
+    ("FlashStudio", "1.7.23", "flashforge:ad5x", "plate:textured-pei"),
+    ("SnapmakerOrca", "2.4.2", "snapmaker:u1", "plate:textured-pei"),
 )
 NOZZLE_UID = "nozzle:0.4mm"
 TARGET_FILES = {
-    "BambuStudio": "bambu-studio-02.09.01.70.json",
-    "OrcaSlicer": "orca-slicer-2.4.2.json",
+    "BambuStudio": "bambu-studio-02.09.02.62.json",
+    "OrcaSlicer": "orca-slicer-2.5.3.json",
     "QIDIStudio": "qidi-studio-02.07.02.73.json",
     "ElegooSlicer": "elegoo-slicer-1.5.3.5.json",
-    "AnycubicSlicerNext": "anycubic-slicer-next-2.0.0.6.json",
-    "FlashStudio": "flash-studio-1.7.19.json",
-    "SnapmakerOrca": "snapmaker-orca-2.4.1.json",
+    "AnycubicSlicerNext": "anycubic-slicer-next-2.0.0.7.json",
+    "FlashStudio": "flash-studio-1.7.23.json",
+    "SnapmakerOrca": "snapmaker-orca-2.4.2.json",
 }
 
 
 class PublicNativeSourceTests(unittest.TestCase):
+    def test_qidi_q2_multicolour_uses_each_slots_shrinkage_and_native_id(self):
+        names = ["QIDI PLA Rapido @Qidi Q2 0.4 nozzle", "QIDI PLA Rapido Matte @Qidi Q2 0.4 nozzle"]
+        project = fatcat.compose_project_settings({
+            "slicer_id": "QIDIStudio", "application_version": "02.07.02.73",
+            "project_source": "fatcat_native", "machine_uid": "qidi:q2",
+            "nozzle_uid": NOZZLE_UID, "build_plate_uid": "plate:cool",
+            "source_materials": [
+                {"name": name, "colour": colour, "native_filament_profile_name": name}
+                for name, colour in zip(names, ("#FF2233", "#2255FF"))
+            ],
+        })["project_settings"]
+        self.assertEqual(project["filament_shrink"], ["100%", "100%"])
+        self.assertEqual(project["filament_ids"], ["QFA02", "QFA03"])
+
     def test_snapmaker_u1_waits_for_the_selected_tool_at_each_nozzle_size(self):
         materials = {
             "0.2": "Snapmaker PLA Matte @U1 0.2 nozzle",
@@ -42,7 +56,7 @@ class PublicNativeSourceTests(unittest.TestCase):
         for diameter, material in materials.items():
             with self.subTest(diameter=diameter):
                 project = fatcat.compose_project_settings({
-                    "slicer_id": "SnapmakerOrca", "application_version": "2.4.1",
+                    "slicer_id": "SnapmakerOrca", "application_version": "2.4.2",
                     "project_source": "fatcat_native", "machine_uid": "snapmaker:u1",
                     "nozzle_uid": f"nozzle:{diameter}mm", "build_plate_uid": "plate:textured-pei",
                     "source_materials": [{"name": "PLA", "colour": "#FFFFFF",
@@ -58,12 +72,12 @@ class PublicNativeSourceTests(unittest.TestCase):
 
     def test_snapmaker_mixed_flow_segments_follow_materials_on_template_reorder(self):
         glow = "Snapmaker PLA Glow @U1 0.4 nozzle"
-        basic = "Snapmaker PLA Basic @U1"
+        basic = "Snapmaker PLA Basic @U1 0.4 nozzle"
         materials = [
             {"name": "PLA", "colour": colour, "native_filament_profile_name": name}
             for name, colour in ((glow, "#FFFFFF"), (basic, "#4455FF"))
         ]
-        target = {"slicer_id": "SnapmakerOrca", "application_version": "2.4.1",
+        target = {"slicer_id": "SnapmakerOrca", "application_version": "2.4.2",
                   "machine_uid": "snapmaker:u1", "nozzle_uid": NOZZLE_UID,
                   "build_plate_uid": "plate:textured-pei"}
         source = fatcat.compose_project_settings({
@@ -91,7 +105,7 @@ class PublicNativeSourceTests(unittest.TestCase):
             self.assertEqual(ordered[key], [source[key][2], *source[key][:2]], key)
 
     def test_orca_tower_layout_uses_the_process_prime_volume(self):
-        selector = {"slicer_id": "OrcaSlicer", "application_version": "2.4.2"}
+        selector = {"slicer_id": "OrcaSlicer", "application_version": "2.5.3"}
         settings = fatcat.compose_project_settings({
             **selector, "project_source": "fatcat_native",
             "machine_uid": "bambu-lab:p1s", "nozzle_uid": NOZZLE_UID,
@@ -113,7 +127,7 @@ class PublicNativeSourceTests(unittest.TestCase):
                 self.assertEqual(layout["purge_volume"], expected)
 
     def test_snapmaker_tower_accounts_for_active_ramming_and_distinct_material_bands(self):
-        selector = {"slicer_id": "SnapmakerOrca", "application_version": "2.4.1"}
+        selector = {"slicer_id": "SnapmakerOrca", "application_version": "2.4.2"}
         project = fatcat.compose_project_settings({
             **selector, "project_source": "fatcat_native", "machine_uid": "snapmaker:u1",
             "nozzle_uid": NOZZLE_UID, "build_plate_uid": "plate:textured-pei",
@@ -145,7 +159,7 @@ class PublicNativeSourceTests(unittest.TestCase):
     def test_guider_fixed_plate_is_used_by_preflight_and_composition(self):
         request = {
             "project_source": "fatcat_native", "slicer_id": "FlashStudio",
-            "application_version": "1.7.19", "machine_uid": "flashforge:guider-3-ultra",
+            "application_version": "1.7.23", "machine_uid": "flashforge:guider-3-ultra",
             "nozzle_uid": NOZZLE_UID,
             "source_materials": [{"name": "PLA", "material_type": "PLA", "colour": "#FFFFFF"}],
         }
@@ -193,7 +207,7 @@ class PublicNativeSourceTests(unittest.TestCase):
         return {
             "project_source": "fatcat_native",
             "slicer_id": "OrcaSlicer",
-            "application_version": "2.4.2",
+            "application_version": "2.5.3",
             "machine_uid": "bambu-lab:p1s",
             "nozzle_uid": NOZZLE_UID,
             "build_plate_uid": "plate:textured-pei",
@@ -210,7 +224,7 @@ class PublicNativeSourceTests(unittest.TestCase):
         request = {
             "project_source": "fatcat_native",
             "slicer_id": "BambuStudio",
-            "application_version": "02.09.01.70",
+            "application_version": "02.09.02.62",
             "machine_uid": "bambu-lab:a2l",
             "nozzle_uid": NOZZLE_UID,
             "build_plate_uid": "plate:smooth-pei",
@@ -341,90 +355,67 @@ class PublicNativeSourceTests(unittest.TestCase):
                         self.assertEqual(layout["extruder_count"], len(composed["nozzle_diameter"]))
                         self.assertEqual([s["preview_color"] for s in slots], composed["filament_colour"])
 
-    def test_orca_u1_uses_recorded_process_and_materials_with_native_hardware(self):
-        slicer, version, machine_uid, _ = next(
-            row for row in TARGETS if row[0] == "SnapmakerOrca"
-        )
-        orca = self._target("OrcaSlicer")
-        source = self._source("OrcaSlicer", "2.4.2", "snapmaker:u1")
-        self.assertEqual(source["availability"]["machine"], "available")
-        self.assertEqual(source["availability"]["material"], "available")
-        self.assertEqual(source["availability"]["process"], "unavailable")
-        self.assertFalse(source.get("default_print_profile_name"))
-        self.assertTrue(
-            any(
-                binding.get("machine_uid") == machine_uid
-                and binding.get("nozzle_uid") == NOZZLE_UID
-                for binding in orca["machine_bindings"]
-            )
-        )
-        request = {
-            "project_source": "fatcat_native",
-            "slicer_id": "OrcaSlicer",
-            "application_version": "2.4.2",
-            "machine_uid": "snapmaker:u1",
-            "nozzle_uid": NOZZLE_UID,
-            "build_plate_uid": "plate:textured-pei",
-            "source_materials": [{"name": "Snapmaker PLA", "colour": "#123456"}],
-        }
-        result = json.loads(fatcat.compose_project_settings(json.dumps(request)))
-        project = json.loads(result['project_settings_json'])
-        self.assertEqual(result['process_source']['source_application_version'], '2.2.4')
-        self.assertEqual(result['material_source']['source_application_version'], '2.2.4')
-        self.assertEqual(result['material_source']['filament_settings_id'], ['Snapmaker PLA Basic @U1'])
-        self.assertEqual(project['version'], '2.2.4')
-        self.assertEqual(project['printer_model'], 'Snapmaker U1')
-        self.assertEqual(project['filament_colour'], ['#123456'])
-        self.assertEqual(project['print_settings_id'], source['compatibility_project']['source_profile_name'])
-        retained = json.loads((self.source_root / source['compatibility_project']['path']).read_text(encoding='utf-8'))['project_settings']
-        for key in ('filament_settings_id', 'filament_ids', 'filament_type',
-                    'textured_plate_temp', 'textured_plate_temp_initial_layer',
-                    'hot_plate_temp', 'hot_plate_temp_initial_layer',
-                    'nozzle_temperature', 'nozzle_temperature_initial_layer', 'filament_flow_ratio'):
-            self.assertEqual(project[key], retained[key][:1], key)
-        request['native_print_profile_name'] = source['compatibility_project']['source_profile_name']
-        explicit = fatcat.compose_project_settings(request)
-        self.assertEqual(explicit['project_settings'], project)
-        self.assertTrue(fatcat.resolve_project_materials(request)['ready'])
-        request['native_print_profile_name'] = 'Invented native default'
-        with self.assertRaisesRegex(ValueError, 'recorded compatibility'):
-            fatcat.compose_project_settings(json.dumps(request))
+    def test_orca_u1_uses_current_native_process_material_and_hardware(self):
+        request = self._orca_builtin_request({"name": "PLA", "material_type": "PLA", "colour": "#123456"})
+        request["machine_uid"] = "snapmaker:u1"
+        source = self._source("OrcaSlicer", "2.5.3", "snapmaker:u1")
+        self.assertTrue(all(source["availability"][k] == "available" for k in ("machine", "material", "process")))
+        result = fatcat.compose_project_settings(request)
+        project = result["project_settings"]
+        self.assertNotIn("process_source", result)
+        self.assertEqual(result["material_source"]["source_application_version"], "2.5.3")
+        self.assertEqual(project["filament_settings_id"], ["Snapmaker PLA Basic @U1"])
+        self.assertEqual(project["version"], "02.08.01.55")
+        self.assertEqual(project["printer_model"], "Snapmaker U1")
+        self.assertEqual(project["filament_colour"], ["#123456"])
+        self.assertEqual(project["nozzle_temperature"], ["220", "220"])
+        self.assertEqual(project["print_settings_id"], "0.20 Standard @Snapmaker U1 (0.4 nozzle)")
+        request["native_print_profile_name"] = source["default_print_profile_name"]
+        self.assertEqual(fatcat.compose_project_settings(request)["project_settings"], project)
+        request["native_print_profile_name"] = "Invented native default"
+        with self.assertRaisesRegex(ValueError, "no exact native profile"):
+            fatcat.compose_project_settings(request)
 
-    def test_omitted_plate_uses_retained_supported_default_material(self):
-        request = {"project_source": "fatcat_native", "slicer_id": "OrcaSlicer",
-                   "application_version": "2.4.2", "machine_uid": "snapmaker:u1",
-                   "nozzle_uid": NOZZLE_UID,
-                   "source_materials": [{"name": "PLA", "material_type": "PLA", "colour": "#123456"}]}
-        result = json.loads(fatcat.compose_project_settings(json.dumps(request)))
-        project = json.loads(result["project_settings_json"])
-        self.assertEqual(project["curr_bed_type"], "Textured PEI Plate")
-        self.assertEqual(project["textured_plate_temp"], ["65"])
-        self.assertEqual(result["material_source"]["source_application_version"], "2.2.4")
+    def test_omitted_plate_uses_native_supported_default_material(self):
+        request = self._orca_builtin_request({"name": "PLA", "material_type": "PLA", "colour": "#123456"})
+        request["machine_uid"] = "snapmaker:u1"
+        request.pop("build_plate_uid")
+        result = fatcat.compose_project_settings(request)
+        self.assertEqual(result["project_settings"]["curr_bed_type"], "Textured PEI Plate")
+        self.assertEqual(result["project_settings"]["textured_plate_temp"], ["65"])
+        self.assertEqual(result["material_source"]["source_application_version"], "2.5.3")
         request["native_filament_profile_names"] = ["Snapmaker PLA @U1"]
-        with self.assertRaisesRegex(ValueError, "does not support selected build plate"):
-            fatcat.compose_project_settings(json.dumps(request))
+        with self.assertRaises(fatcat.ProjectValidationError):
+            fatcat.compose_project_settings(request)
 
     def test_retained_material_rejects_an_unsupported_effective_default_plate(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             shutil.copytree(self.data_root, root / "fatcat_metadata_data")
-            source = self._source("OrcaSlicer", "2.4.2", "snapmaker:u1")
+            source = self._source("OrcaSlicer", "2.5.3", "snapmaker:u1")
             path = root / "fatcat_metadata_data/native_project_sources" / source["compatibility_project"]["path"]
+            index_path = path.parents[1] / "source-index.json"
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+            row = next(r for r in index["sources"] if r == source)
+            row["availability"].update(process="unavailable", material="unavailable")
+            row["print_profile_options"] = []
+            row["filament_profile_options"] = []
+            index_path.write_text(json.dumps(index), encoding="utf-8")
             payload = json.loads(path.read_text(encoding="utf-8"))
             count = len(payload["project_settings"]["filament_settings_id"])
             payload["project_settings"]["textured_plate_temp"] = ["0"] * count
             path.write_text(json.dumps(payload), encoding="utf-8")
             request = {"project_source": "fatcat_native", "slicer_id": "OrcaSlicer",
-                       "application_version": "2.4.2", "machine_uid": "snapmaker:u1",
+                       "application_version": "2.5.3", "machine_uid": "snapmaker:u1",
                        "nozzle_uid": NOZZLE_UID,
                        "source_materials": [{"name": "PLA", "material_type": "PLA", "colour": "#123456"}]}
             with patch.object(fatcat, "__file__", str(root / "fatcat_metadata.so")):
                 selection = fatcat.resolve_project_materials(request)
                 self.assertFalse(selection["ready"])
                 self.assertIsNone(selection["materials"][0]["selected_profile_name"])
-                self.assertNotIn("Snapmaker PLA Basic @U1", [
-                    profile["name"] for profile in selection["materials"][0]["profiles"]
-                ])
+                profile = next(p for p in selection["materials"][0]["profiles"]
+                               if p["name"] == "Snapmaker PLA Basic @U1")
+                self.assertNotIn("plate:textured-pei", profile["supported_build_plate_uids"])
                 with self.assertRaises(fatcat.ProjectValidationError) as error:
                     fatcat.compose_project_settings(json.dumps(request))
                 self.assertEqual(error.exception.detail, selection)
@@ -432,13 +423,13 @@ class PublicNativeSourceTests(unittest.TestCase):
     def test_available_specific_native_variant_is_selected_without_plain_pla_fallback(self):
         result = json.loads(fatcat.compose_project_settings(json.dumps({
             "project_source": "fatcat_native", "slicer_id": "AnycubicSlicerNext",
-            "application_version": "2.0.0.6", "machine_uid": "anycubic:kobra-4",
+            "application_version": "2.0.0.7", "machine_uid": "anycubic:kobra-4",
             "nozzle_uid": "nozzle:0.8mm", "build_plate_uid": "plate:textured-pei",
             "source_materials": [{"name": "White", "material_type": "PLA Silk", "colour": "#FFFFFF"}],
         })))
         project = json.loads(result["project_settings_json"])
         self.assertEqual(project["filament_settings_id"], ["Anycubic PLA Silk @Anycubic Kobra 4 0.8 nozzle"])
-        self.assertEqual(result["material_source"]["source_application_version"], "2.0.0.6")
+        self.assertEqual(result["material_source"]["source_application_version"], "2.0.0.7")
 
     def test_incompatible_native_material_is_rejected_even_when_explicitly_selected(self):
         for nozzle in ('nozzle:0.4mm', 'nozzle:0.6mm'):
@@ -451,14 +442,17 @@ class PublicNativeSourceTests(unittest.TestCase):
                 self.assertEqual(error.exception.detail['issues'][0]['code'],
                                  'native_material_selection_invalid')
 
-    def test_missing_native_material_does_not_reuse_a_different_nozzle_source(self):
+    def test_native_material_selection_uses_the_selected_nozzle(self):
         request = self._orca_builtin_request({'name': 'PLA', 'colour': '#123456'})
         request.update(machine_uid='snapmaker:u1', nozzle_uid='nozzle:0.6mm')
-        with self.assertRaisesRegex(ValueError, 'no available native filament profile'):
+        project = fatcat.compose_project_settings(request)["project_settings"]
+        self.assertEqual(project["filament_settings_id"], ["Generic PLA @U1 0.6 nozzle"])
+        request["native_filament_profile_names"] = ["Generic PLA @U1 0.2 nozzle"]
+        with self.assertRaises(fatcat.ProjectValidationError):
             fatcat.compose_project_settings(json.dumps(request))
 
-    def test_retained_materials_do_not_claim_an_unsupported_requested_type(self):
-        for material_type in ('PETG', 'PLA-CF'):
+    def test_native_materials_do_not_claim_an_unsupported_requested_type(self):
+        for material_type in ('PPS-ESD', 'PLA-CF'):
             request = self._orca_builtin_request({'name': material_type, 'material_type': material_type,
                                                  'colour': '#123456'})
             request['machine_uid'] = 'snapmaker:u1'
@@ -486,7 +480,7 @@ class PublicNativeSourceTests(unittest.TestCase):
         )
 
         for material_type, native_profile in (
-            ("PETG HF", "Bambu PETG HF @BBL X1C"),
+            ("PETG HF", "Bambu PETG HF @BBL P1S 0.4 nozzle"),
             ("PETG-CF", "Bambu PETG-CF @BBL X1C 0.4 nozzle"),
         ):
             with self.subTest(material_type=material_type):
@@ -532,7 +526,7 @@ class PublicNativeSourceTests(unittest.TestCase):
 
     def test_untyped_native_material_name_uses_native_default_profile(self):
         slicer = "AnycubicSlicerNext"
-        version = "2.0.0.6"
+        version = "2.0.0.7"
         machine_uid = "anycubic:kobra-2"
         source = self._source(slicer, version, machine_uid)
         defaults = source["default_filament_profile_names"]
@@ -594,7 +588,7 @@ class PublicNativeSourceTests(unittest.TestCase):
         builtin_project["precise_outer_wall"] = "1"
         template_request = {
             "slicer_id": "OrcaSlicer",
-            "application_version": "2.4.2",
+            "application_version": "2.5.3",
             "hardware_mode": "preserve_source",
             "material_mode": "preserve_template",
             "preserve_source_material_settings": True,

@@ -7,8 +7,8 @@ from pathlib import Path
 
 import fatcat_metadata as fatcat
 TARGETS = (
-    ("BambuStudio", "02.09.01.70"),
-    ("OrcaSlicer", "2.4.2"),
+    ("BambuStudio", "02.09.02.62"),
+    ("OrcaSlicer", "2.5.3"),
 )
 
 
@@ -109,6 +109,61 @@ def model_request(slicer, version):
 
 
 class TargetSelectionTests(unittest.TestCase):
+    def test_single_assembly_item_matches_plate_instance_and_preserves_other_xml(self):
+        request = model_request(*TARGETS[0])
+        request["instance_id"] = 3
+        transform = [1, 0, 0, 0, 1, 0, 0, 0, 1, 12.5, -3, 0.75]
+        plain = fatcat.compose_model_metadata(project(), request)
+        placement = {"transform": transform, "offset_mm": [0, 0, 0]}
+        placed = fatcat.compose_model_metadata(project(), {**request, **placement})
+
+        def model_xml(result):
+            return next(p["content"] for p in result["parts"] if p["role"] == "model_settings")
+
+        xml = model_xml(placed)
+        root = ET.fromstring(xml)
+        self.assertEqual([node.tag for node in root][-2:], ["plate", "assemble"])
+        item, = root.findall("assemble/assemble_item")
+        ids = {node.get("key"): node.get("value") for node in root.findall("plate/model_instance/metadata")}
+        self.assertEqual(item.attrib, {"object_id": ids["object_id"], "instance_id": ids["instance_id"],
+                                      "transform": "1 0 0 0 1 0 0 0 1 12.5 -3 0.75", "offset": "0 0 0"})
+        self.assertEqual((item.get("object_id"), item.get("instance_id")), ("7", "3"))
+        self.assertNotIn("<assemble", model_xml(plain))
+        self.assertEqual("".join(line for line in xml.splitlines(keepends=True)
+                                 if "<assemble" not in line and "</assemble>" not in line), model_xml(plain))
+        encoded = fatcat.compose_model_metadata(json.dumps(project()), json.dumps({**request, **placement}))
+        self.assertEqual(model_xml(json.loads(encoded)), xml)
+
+    def test_single_assembly_rejects_incomplete_or_invalid_placement(self):
+        request = model_request(*TARGETS[0])
+        placement = {"transform": [1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 20, 30], "offset_mm": [0, 0, 0]}
+        for key, values in placement.items():
+            incomplete = {**request, **placement}
+            del incomplete[key]
+            with self.subTest(missing=key), self.assertRaisesRegex(ValueError, key):
+                fatcat.compose_model_metadata(project(), incomplete)
+            for bad in (values[:-1], values + [0], None, [*values[:-1], "0"], [*values[:-1], True]):
+                with self.subTest(field=key, value=bad), self.assertRaisesRegex(ValueError, key):
+                    fatcat.compose_model_metadata(project(), {**request, **placement, key: bad})
+            for bad in (float("nan"), float("inf"), -float("inf")):
+                invalid = {**request, **placement, key: [*values[:-1], bad]}
+                with self.subTest(field=key, value=bad):
+                    with self.assertRaisesRegex(ValueError, "JSON"):
+                        fatcat.compose_model_metadata(project(), invalid)
+                    with self.assertRaisesRegex(ValueError, "JSON"):
+                        fatcat.compose_model_metadata(json.dumps(project()), json.dumps(invalid))
+
+    def test_prusa_single_model_keeps_native_project_placement(self):
+        target = {"slicer_id": "PrusaSlicer", "application_version": "3.0.0-alpha15"}
+        final = fatcat.compose_project_settings({
+            **target, "project_source": "fatcat_native", "machine_uid": "prusa:mk4s", "nozzle_uid": "nozzle:0.4mm",
+            "source_materials": [{"name": "PLA", "material_type": "PLA", "colour": "#112233"}],
+        })["project_settings"]
+        request = {**target, "assembly_id": 7, "parts": [{"part_id": 11, "material_index": 0}]}
+        plain = fatcat.compose_model_metadata(final, request)
+        self.assertEqual(fatcat.compose_model_metadata(final, {**request, "offset_mm": [1, 2, 3]}), plain)
+        self.assertEqual([p["role"] for p in plain["parts"]], ["project_settings"])
+
     def test_manual_plate_heads_follow_final_slots_in_single_and_merged_models(self):
         slicer, version = TARGETS[0]
         final = fatcat.compose_project_settings({
@@ -173,7 +228,7 @@ class TargetSelectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nozzle_diameter"):
             fatcat.compose_model_metadata({k: v for k, v in final.items() if k != "nozzle_diameter"},
                                           request)
-        for slicer, version in (TARGETS[1], ("PrusaSlicer", "3.0.0-alpha13")):
+        for slicer, version in (TARGETS[1], ("PrusaSlicer", "3.0.0-alpha15")):
             with self.subTest(slicer=slicer), self.assertRaisesRegex(ValueError, "filament_maps"):
                 fatcat.compose_model_metadata(final, {**request, "slicer_id": slicer,
                                                       "application_version": version})
@@ -188,7 +243,7 @@ class TargetSelectionTests(unittest.TestCase):
                 request["material_uid"] = "material:pla"
                 result = json.loads(fatcat.compose_project_settings(json.dumps(original), json.dumps(request)))
                 final = json.loads(result["project_settings_json"])
-                filename = "orca-slicer-2.4.2.json" if slicer == "OrcaSlicer" else "bambu-studio-02.09.01.70.json"
+                filename = "orca-slicer-2.5.3.json" if slicer == "OrcaSlicer" else "bambu-studio-02.09.02.62.json"
                 target_path = Path(fatcat.__file__).parent / "fatcat_metadata_data/translations/targets" / filename
                 target = json.loads(target_path.read_text(encoding="utf-8"))
                 material = target["material_bindings"][0]
@@ -226,7 +281,7 @@ class TargetSelectionTests(unittest.TestCase):
                 self.assertEqual(patched["wipe_tower_x"], ["20"])
 
     def test_orca_rectangular_tower_uses_the_native_wall_setting(self):
-        request = project_request("OrcaSlicer", "2.4.2")
+        request = project_request("OrcaSlicer", "2.5.3")
         template = {**project(), "wipe_tower_wall_type": "rib", "prime_volume": "45"}
         result = json.loads(fatcat.compose_project_settings(json.dumps(template), json.dumps(request)))
         selector = {key: request[key] for key in ("slicer_id", "application_version")}
@@ -260,9 +315,9 @@ class TargetSelectionTests(unittest.TestCase):
                     .findall("header/header_item")
                 }
                 if slicer == "OrcaSlicer":
-                    self.assertEqual(root["Application"], "BambuStudio-02.06.00.51")
+                    self.assertEqual(root["Application"], "BambuStudio-02.08.01.55")
                     self.assertEqual(root["OrcaSlicer"], version)
-                    self.assertEqual(headers["X-BBL-Client-Version"], "02.06.00.51")
+                    self.assertEqual(headers["X-BBL-Client-Version"], "02.08.01.55")
                     self.assertEqual(headers["OrcaSlicer-Version"], version)
                 else:
                     self.assertEqual(root["Application"], "BambuStudio-" + version)
@@ -277,8 +332,8 @@ class TargetSelectionTests(unittest.TestCase):
 
     def test_missing_unknown_and_wrong_version_targets_do_not_choose_bambu(self):
         for composer, request in (
-            (fatcat.compose_project_settings, project_request("BambuStudio", "02.09.01.70")),
-            (fatcat.compose_model_metadata, model_request("BambuStudio", "02.09.01.70")),
+            (fatcat.compose_project_settings, project_request("BambuStudio", "02.09.02.62")),
+            (fatcat.compose_model_metadata, model_request("BambuStudio", "02.09.02.62")),
         ):
             for change in ({"slicer_id": "Unknown"}, {"application_version": "0.0"}):
                 invalid = {**request, **change}

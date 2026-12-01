@@ -105,6 +105,9 @@ def main() -> int:
     if missing_profiles:
         raise SystemExit(f"native source index refers to missing profile files: {missing_profiles[:5]}")
     for row in source_index['sources']:
+        for resource in row.get("model_resources", []):
+            if resource not in source_index["profile_files"] or not (source_root_data / resource).is_file():
+                raise SystemExit(f"installed native model resource is missing: {resource}")
         record = row.get('compatibility_project')
         if record is None:
             continue

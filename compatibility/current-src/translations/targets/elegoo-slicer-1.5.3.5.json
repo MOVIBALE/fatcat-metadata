@@ -559,11 +559,11 @@
     "application_metadata": "ElegooSlicer-1.5.3.5",
     "application_version": "1.5.3.5",
     "client_header_version": "01.05.03.05",
-    "compat_pack_revision": "2026.09.10",
+    "compat_pack_revision": "2026.12.02",
     "dialect_revision": "elegoo-slicer/1.5.3.5/rev3",
     "saved_project_format_version": "1.5.3.5",
     "slicer_id": "ElegooSlicer",
-    "source_profile_version": "01.05.03.05",
+    "source_profile_version": "01.05.03.08",
     "target_native_version_tags": {
       "BambuStudio:3mfVersion": "1",
       "OrcaSlicer": "2.4.2"

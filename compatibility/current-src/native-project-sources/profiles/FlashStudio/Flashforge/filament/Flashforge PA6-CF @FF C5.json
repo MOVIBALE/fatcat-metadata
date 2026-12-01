@@ -1,0 +1,25 @@
+{
+    "compatible_printers": [
+        "Flashforge Creator 5 0.4 nozzle",
+        "Flashforge Creator 5 0.6 nozzle",
+        "Flashforge Creator 5 0.8 nozzle"
+    ],
+    "filament_extruder_variant": [
+        "Direct Drive Standard"
+    ],
+    "filament_id": "FFPA6CF",
+    "filament_settings_id": [
+        "Flashforge PA6-CF @FF C5"
+    ],
+    "filament_type": [
+        "PA6-CF"
+    ],
+    "from": "system",
+    "inherits": "Flashforge PA-CF @FF C5",
+    "instantiation": "true",
+    "is_custom_defined": "0",
+    "name": "Flashforge PA6-CF @FF C5",
+    "setting_id": "yyRgTETVS7PP4bm6",
+    "type": "filament",
+    "version": "2.4.0.8"
+}

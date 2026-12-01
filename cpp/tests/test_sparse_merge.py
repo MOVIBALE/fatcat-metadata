@@ -5,13 +5,13 @@ import unittest
 import fatcat_metadata as fatcat
 
 TARGETS = (
-    ('BambuStudio', '02.09.01.70', 'bambu-lab:a1', 'plate:textured-pei'),
-    ('OrcaSlicer', '2.4.2', 'snapmaker:u1', 'plate:textured-pei'),
+    ('BambuStudio', '02.09.02.62', 'bambu-lab:a1', 'plate:textured-pei'),
+    ('OrcaSlicer', '2.5.3', 'snapmaker:u1', 'plate:textured-pei'),
     ('QIDIStudio', '02.07.02.73', 'qidi:q2', 'plate:cool'),
     ('ElegooSlicer', '1.5.3.5', 'elegoo:centauri', 'plate:cool'),
-    ('AnycubicSlicerNext', '2.0.0.6', 'anycubic:kobra-2-pro', 'plate:cool'),
-    ('FlashStudio', '1.7.19', 'flashforge:ad5x', 'plate:textured-pei'),
-    ('SnapmakerOrca', '2.4.1', 'snapmaker:u1', 'plate:textured-pei'),
+    ('AnycubicSlicerNext', '2.0.0.7', 'anycubic:kobra-2-pro', 'plate:cool'),
+    ('FlashStudio', '1.7.23', 'flashforge:ad5x', 'plate:textured-pei'),
+    ('SnapmakerOrca', '2.4.2', 'snapmaker:u1', 'plate:textured-pei'),
 )
 
 
@@ -49,6 +49,7 @@ class SparseMergeTests(unittest.TestCase):
                 request.pop('project_source')
                 request.pop('filament_slot_mode', None)
                 request.update({'hardware_mode': 'preserve_source', 'material_mode': 'preserve_template',
+                                'source_slicer': target[0], 'source_version': target[1],
                                 'consumer_type': 'native_preset',
                                 'merge_sources': [{'source_id': 'piece', 'slots': [slot(project, 2, palette[2]['name'], palette[2]['colour'])]}]})
                 for mode in ('preserve_source', 'target_binding'):
@@ -57,8 +58,12 @@ class SparseMergeTests(unittest.TestCase):
                         result = json.loads(fatcat.compose_project_settings(json.dumps(project), json.dumps(request)))
                         final = json.loads(result['project_settings_json'])
                         self.assertEqual(final['filament_colour'], [m['colour'] for m in palette])
-                        self.assertEqual(final['nozzle_temperature'][2], '219')
-                        self.assertEqual(final['filament_flow_ratio'][2], '0.97')
+                        for key, expected in (('nozzle_temperature', '219'), ('filament_flow_ratio', '0.97')):
+                            if len(final[key]) == len(palette):
+                                self.assertEqual(final[key][2], expected)
+                            else:
+                                self.assertEqual([v for v, slot_id in zip(final[key], final['filament_self_index'])
+                                                  if slot_id == '3'], [expected] * final['filament_self_index'].count('3'))
                         if target[0] == 'SnapmakerOrca':
                             self.assertEqual(final['small_area_infill_flow_compensation_model'], ['user-flow-model'])
                         for key in ('vendor_unknown', 'version', 'default_print_profile'):
@@ -78,41 +83,43 @@ class SparseMergeTests(unittest.TestCase):
         projects = [native_project(target, [material]) for material in palette]
         for project, temperature, diagonal in zip(projects, ['211', '233'], ['11', '17']):
             project['nozzle_temperature'] = [temperature]
-            project['flush_volumes_matrix'] = [diagonal]
+            project['flush_volumes_matrix'] = [diagonal] * len(project['nozzle_diameter'])
             project['inherits_group'] = ['process', 'material-' + temperature, 'printer']
         request = native_request(target, palette)
         request.pop('project_source')
         request.pop('filament_slot_mode', None)
         request.update({'hardware_mode': 'preserve_source', 'material_mode': 'preserve_template',
-                        'merge_sources': [{'source_id': str(i), 'slots': [slot(project, i, palette[i]['name'], palette[i]['colour'])],
+                        'merge_sources': [{'source_id': str(i), 'source_slicer': target[0], 'source_version': target[1], 'slots': [slot(project, i, palette[i]['name'], palette[i]['colour'])],
                                            **({'project_settings': project} if i else {})}
                                           for i, project in enumerate(projects)]})
         for hardware_mode in ('preserve_source', 'target_binding'):
             with self.subTest(hardware_mode=hardware_mode):
-                request['hardware_mode'] = hardware_mode
+                request.update(hardware_mode=hardware_mode, source_slicer=target[0], source_version=target[1])
                 result = json.loads(fatcat.compose_project_settings(json.dumps(projects[0]), json.dumps(request)))
                 final = json.loads(result['project_settings_json'])
-                self.assertEqual(final['nozzle_temperature'], ['211', '233'])
+                self.assertEqual(final['nozzle_temperature'], ['211' if s == '1' else '233' for s in final['filament_self_index']])
                 self.assertEqual(final['inherits_group'], ['process', 'material-211', 'material-233', 'printer'])
-                self.assertEqual(len(final['flush_volumes_matrix']), 4)
+                self.assertEqual(len(final['flush_volumes_matrix']), 4 * len(final['nozzle_diameter']))
                 self.assertEqual(final['flush_volumes_matrix'][0], '11')
                 self.assertEqual(final['flush_volumes_matrix'][3], '17')
                 defaults = native_project(target, palette)['flush_volumes_matrix']
-                self.assertEqual(final['flush_volumes_matrix'], ['11', defaults[1], defaults[2], '17'])
+                expected = [v for offset in range(0, len(defaults), 4)
+                            for v in ('11', defaults[offset + 1], defaults[offset + 2], '17')]
+                self.assertEqual(final['flush_volumes_matrix'], expected)
                 self.assertEqual(len(result['source_slot_mappings']), 2)
 
     def test_native_transition_defaults_do_not_hide_source_conflicts(self):
         target = TARGETS[1]
         palette = [{'name': 'First', 'colour': '#112233'}, {'name': 'Second', 'colour': '#445566'}]
         first = native_project(target, [palette[0]])
-        first['flush_volumes_matrix'] = ['11']
-        other = {**first, 'flush_volumes_matrix': ['17']}
+        first['flush_volumes_matrix'] = ['11'] * len(first['nozzle_diameter'])
+        other = {**first, 'flush_volumes_matrix': ['17'] * len(first['nozzle_diameter'])}
         request = native_request(target, palette)
         request.pop('project_source')
         request.pop('filament_slot_mode', None)
         request.update({'material_mode': 'preserve_template', 'merge_sources': [
-            {'source_id': 'first', 'slots': [slot(first, 0, 'First', '#112233')]},
-            {'source_id': 'other', 'slots': [slot(other, 0, 'First', '#112233')], 'project_settings': other},
+            {'source_id': 'first', 'source_slicer': target[0], 'source_version': target[1], 'slots': [slot(first, 0, 'First', '#112233')]},
+            {'source_id': 'other', 'source_slicer': target[0], 'source_version': target[1], 'slots': [slot(other, 0, 'First', '#112233')], 'project_settings': other},
         ]})
         for mode in ('preserve_source', 'target_binding'):
             with self.subTest(hardware_mode=mode):
@@ -140,7 +147,7 @@ class SparseMergeTests(unittest.TestCase):
         project.update({'small_area_infill_flow_compensation_model': ['user-model'],
                         'version': 'custom-version', 'default_print_profile': 'custom-process',
                         'inherits_group': ['process', 'material', 'printer']})
-        request = {'slicer_id': 'SnapmakerOrca', 'application_version': '2.4.1',
+        request = {'slicer_id': 'SnapmakerOrca', 'application_version': '2.4.2',
                    'machine_uid': 'snapmaker:u1', 'nozzle_uid': 'nozzle:0.4mm',
                    'build_plate_uid': 'plate:textured-pei', 'material_uid': 'material:pla',
                    'material_mode': 'target_native_preset', 'filament_colour': ['#123456']}

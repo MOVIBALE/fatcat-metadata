@@ -30,10 +30,10 @@
 		"6"
 	],
 	"textured_plate_temp": [
-		"100"
+		"110"
 	],
 	"textured_plate_temp_initial_layer": [
-		"100"
+		"110"
 	],
 	"fan_cooling_layer_time": [
 		"30"
@@ -55,5 +55,35 @@
 		"Elegoo Centauri Carbon 2 0.4 nozzle",
 		"Elegoo Centauri Carbon 2 0.6 nozzle",
 		"Elegoo Centauri Carbon 2 0.8 nozzle"
+	],
+	"eng_plate_temp": [
+		"110"
+	],
+	"eng_plate_temp_initial_layer": [
+		"110"
+	],
+	"hot_plate_temp": [
+		"110"
+	],
+	"hot_plate_temp_initial_layer": [
+		"110"
+	],
+	"cool_plate_temp": [
+		"110"
+	],
+	"cool_plate_temp_initial_layer": [
+		"110"
+	],
+	"supertack_plate_temp": [
+		"110"
+	],
+	"supertack_plate_temp_initial_layer": [
+		"110"
+	],
+	"textured_cool_plate_temp": [
+		"110"
+	],
+	"textured_cool_plate_temp_initial_layer": [
+		"110"
 	]
 }

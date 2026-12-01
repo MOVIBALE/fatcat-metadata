@@ -38,14 +38,16 @@ Bundled offline JSON profile snapshots run without requiring a local slicer inst
 
 | Application | `slicer_id` | Bundled version |
 | --- | --- | --- |
-| Bambu Studio | `BambuStudio` | `02.09.01.70` |
-| OrcaSlicer | `OrcaSlicer` | `2.4.2` |
+| Bambu Studio | `BambuStudio` | `02.09.02.62` |
+| OrcaSlicer | `OrcaSlicer` | `2.5.3` |
 | QIDI Studio | `QIDIStudio` | `02.07.02.73` |
 | ElegooSlicer | `ElegooSlicer` | `1.5.3.5` |
-| Anycubic Slicer Next | `AnycubicSlicerNext` | `2.0.0.6` |
-| Flash Studio | `FlashStudio` | `1.7.19` |
-| Snapmaker Orca | `SnapmakerOrca` | `2.4.1` |
-| PrusaSlicer (preview) | `PrusaSlicer` | `3.0.0-alpha13` |
+| Anycubic Slicer Next | `AnycubicSlicerNext` | `2.0.0.7` |
+| Flash Studio | `FlashStudio` | `1.7.23` |
+| Snapmaker Orca | `SnapmakerOrca` | `2.4.2` |
+| PrusaSlicer (preview) | `PrusaSlicer` | `3.0.0-alpha15` |
+
+Bambu Lab P3C supports 0.2, 0.4, 0.6 and 0.8 mm nozzles and up to seven SwapTek PrintTools. Its default bed is the Textured PEI Plate.
 
 - **Targets & compatibility:** [`supported-targets.json`](compatibility/current-src/translations/supported-targets.json) and [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 - **Process settings:** [docs/PROCESS_SETTINGS.md](docs/PROCESS_SETTINGS.md) (queryable via `fatcat fields --slicer <slicer_id>`).
@@ -96,7 +98,7 @@ Full C++ build and consumer details are in [cpp/README.md](cpp/README.md) and [c
 ```bash
 fatcat --version
 fatcat catalog
-fatcat choices --slicer BambuStudio --application-version 02.09.01.70 \
+fatcat choices --slicer BambuStudio --application-version 02.09.02.62 \
   --machine bambu-lab:a1-mini --nozzle nozzle:0.4mm --plate plate:textured-pei
 ```
 
@@ -108,7 +110,7 @@ import fatcat_metadata as fatcat
 result = fatcat.compose_project_settings({
     "project_source": "fatcat_native",
     "slicer_id": "BambuStudio",
-    "application_version": "02.09.01.70",
+    "application_version": "02.09.02.62",
     "machine_uid": "bambu-lab:a1-mini",
     "nozzle_uid": "nozzle:0.4mm",
     "build_plate_uid": "plate:textured-pei",

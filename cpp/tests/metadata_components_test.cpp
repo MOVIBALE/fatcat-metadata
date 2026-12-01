@@ -49,7 +49,7 @@ std::string read_file(const std::string &relative_path) {
 json target_data() {
     return json::parse(read_file(
         "compatibility/current-src/translations/targets/"
-        "bambu-studio-02.09.01.70.json"));
+        "bambu-studio-02.09.02.62.json"));
 }
 
 json project_data() {
@@ -69,7 +69,7 @@ json project_data() {
 json metadata_request() {
     return {
         {"slicer_id", "BambuStudio"},
-        {"application_version", "02.09.01.70"},
+        {"application_version", "02.09.02.62"},
         {"assembly_id", 7},
         {"instance_id", "9"},
         {"identify_id", "1"},
@@ -231,6 +231,42 @@ const tinyxml2::XMLElement *metadata(const tinyxml2::XMLElement *parent,
         }
     }
     return nullptr;
+}
+
+void test_single_model_assembly_placement() {
+    auto request = metadata_request();
+    const auto plain = compose(project_data(), request);
+    expect(part_for_role(plain, "model_settings").at("content").get<std::string>().find("<assemble") ==
+               std::string::npos, "omitted placement emitted an assembly");
+
+    request["transform"] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 12.5, -3, 0.75};
+    expect_error([&] { compose(project_data(), request); }, "offset_mm");
+    request["offset_mm"] = {0, 0, 0};
+    const auto placed = compose(project_data(), request);
+    tinyxml2::XMLDocument document;
+    const auto xml = part_for_role(placed, "model_settings").at("content").get<std::string>();
+    expect(document.Parse(xml.c_str()) == tinyxml2::XML_SUCCESS, "invalid assembly XML");
+    const auto *plate = document.RootElement()->FirstChildElement("plate");
+    const auto *assembly = plate ? plate->NextSiblingElement() : nullptr;
+    expect(assembly && std::string(assembly->Name()) == "assemble", "expected assembly after plate");
+    const auto *item = assembly->FirstChildElement("assemble_item");
+    expect(item && !item->NextSiblingElement() && item->Attribute("object_id", "7") &&
+               item->Attribute("instance_id", "9") && item->Attribute("offset", "0 0 0") &&
+               item->Attribute("transform", "1 0 0 0 1 0 0 0 1 12.5 -3 0.75"),
+           "assembly placement or identifiers changed");
+
+    request.erase("transform");
+    expect_error([&] { compose(project_data(), request); }, "transform");
+    request["transform"] = {1, 2};
+    expect_error([&] { compose(project_data(), request); }, "request.transform");
+    request["transform"] = std::vector<int>(12, 1);
+    request["offset_mm"] = {0, 0, "BAD"};
+    expect_error([&] { compose(project_data(), request); }, "request.offset_mm");
+    for (const std::string token : {"NaN", "Infinity", "-Infinity", "1e9999"}) {
+        auto raw = request.dump();
+        raw.replace(raw.find("\"BAD\""), 5, token);
+        expect_error([&] { compose_raw(project_data().dump(), raw); }, "metadata request JSON");
+    }
 }
 
 void test_model_component_preserves_ids_slots_and_text() {
@@ -614,15 +650,47 @@ void test_output_is_stable_and_does_not_reset_project_materials() {
            "a native material preset was applied unexpectedly");
 }
 
+void test_manual_hotend_inventory_is_written_to_project_settings() {
+    json project = project_data();
+    project.update({{"handle_hotend_as_extruder", "1"}, {"nozzle_diameter", {"0.6"}},
+                    {"extruder_max_nozzle_count", {"7"}}, {"extruder_nozzle_count", {"2"}},
+                    {"extruder_nozzle_volume_type", {"High Flow", "Standard"}}});
+    json request = metadata_request();
+    request["plate"]["filament_maps"] = {2, 1, 2, 1};
+    const auto written = [&] {
+        const auto result = compose(project, request);
+        return json::parse(part_for_role(result, "project_settings").at("content").get<std::string>());
+    };
+    const auto dense = written();
+    expect(dense.at("extruder_nozzle_slot") == json::array({"0", "1"}) &&
+               dense.at("extruder_nozzle_diameter") == json::array({"0.6", "0.6"}) &&
+               dense.at("filament_volume_map") == json::array({"0", "1", "0", "1"}),
+           "missing per-slot tables must serialize the dense inventory used for routing");
+
+    request["plate"]["filament_maps"] = {7, 1, 7, 1};
+    project["extruder_nozzle_slot"] = {6, 0};
+    project["extruder_nozzle_diameter"] = {"0.60"};
+    const auto sparse = written();
+    expect(sparse.at("extruder_nozzle_slot") == json::array({"6", "0"}) &&
+               sparse.at("extruder_nozzle_diameter") == json::array({"0.6", "0.6"}) &&
+               sparse.at("filament_nozzle_map") == json::array({"6", "0", "6", "0"}),
+           "sparse slot IDs must survive completion of an unambiguous diameter table");
+    project["extruder_nozzle_diameter"] = {"0.4", "0.60"};
+    expect(written().at("extruder_nozzle_diameter") == project.at("extruder_nozzle_diameter"),
+           "a complete mixed-diameter inventory must preserve its original entries");
+    project["extruder_nozzle_diameter"] = {"0.4"};
+    expect_error([&] { written(); }, "extruder_nozzle_diameter");
+}
+
 void test_orca_uses_shared_model_parts_and_its_own_dialect() {
     const json orca = json::parse(read_file(
-        "compatibility/current-src/translations/targets/orca-slicer-2.4.2.json"));
+        "compatibility/current-src/translations/targets/orca-slicer-2.5.3.json"));
     const json project = project_data();
     json request = metadata_request();
     const json bambu_result = compose(project, request);
     expect_error([&] { compose(project, request, orca); }, "slicer/version");
     request["slicer_id"] = "OrcaSlicer";
-    request["application_version"] = "2.4.2";
+    request["application_version"] = "2.5.3";
     const json orca_result = compose(project, request, orca);
     request.erase("application_version");
     expect_error([&] { compose(project, request, orca); }, "application_version");
@@ -735,9 +803,9 @@ void test_bambu_composes_all_metadata_parts_and_relationships() {
 void test_orca_omits_bambu_only_components_and_relationships() {
     json request = full_component_request();
     request["slicer_id"] = "OrcaSlicer";
-    request["application_version"] = "2.4.2";
+    request["application_version"] = "2.5.3";
     const json orca = json::parse(read_file(
-        "compatibility/current-src/translations/targets/orca-slicer-2.4.2.json"));
+        "compatibility/current-src/translations/targets/orca-slicer-2.5.3.json"));
     const json result = compose(project_data(), request, orca);
 
     expect(!has_part_role(result, "filament_sequence"),
@@ -769,6 +837,7 @@ void test_orca_omits_bambu_only_components_and_relationships() {
 
 int main() {
     try {
+        test_single_model_assembly_placement();
         test_model_component_preserves_ids_slots_and_text();
         test_target_data_drives_slice_and_root_descriptions();
         test_numeric_layer_ranges_use_final_project_and_preserve_explicit_values();
@@ -779,6 +848,7 @@ int main() {
         test_xml10_text_is_rejected_before_serialization();
         test_reference_validation_uses_path_segments();
         test_output_is_stable_and_does_not_reset_project_materials();
+        test_manual_hotend_inventory_is_written_to_project_settings();
         test_orca_uses_shared_model_parts_and_its_own_dialect();
         test_bambu_composes_all_metadata_parts_and_relationships();
         test_orca_omits_bambu_only_components_and_relationships();
@@ -786,6 +856,6 @@ int main() {
         std::cerr << "metadata_components_test failed: " << error.what() << '\n';
         return EXIT_FAILURE;
     }
-    std::cout << "metadata_components_test passed: 13 behavior groups\n";
+    std::cout << "metadata_components_test passed: 15 behavior groups\n";
     return EXIT_SUCCESS;
 }

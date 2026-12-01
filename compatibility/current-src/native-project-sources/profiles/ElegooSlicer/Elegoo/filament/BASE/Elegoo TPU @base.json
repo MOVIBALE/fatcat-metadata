@@ -12,7 +12,7 @@
 		"Elegoo"
 	],
 	"filament_density": [
-		"1.21"
+		"1.16"
 	],
 	"nozzle_temperature": [
 		"225"
@@ -22,5 +22,41 @@
 	],
 	"filament_start_gcode": [
 		"; filament start gcode\n"
+	],
+	"eng_plate_temp": [
+		"35"
+	],
+	"eng_plate_temp_initial_layer": [
+		"35"
+	],
+	"hot_plate_temp": [
+		"35"
+	],
+	"hot_plate_temp_initial_layer": [
+		"35"
+	],
+	"textured_plate_temp": [
+		"35"
+	],
+	"textured_plate_temp_initial_layer": [
+		"35"
+	],
+	"cool_plate_temp": [
+		"35"
+	],
+	"cool_plate_temp_initial_layer": [
+		"35"
+	],
+	"supertack_plate_temp": [
+		"0"
+	],
+	"supertack_plate_temp_initial_layer": [
+		"0"
+	],
+	"textured_cool_plate_temp": [
+		"35"
+	],
+	"textured_cool_plate_temp_initial_layer": [
+		"35"
 	]
 }

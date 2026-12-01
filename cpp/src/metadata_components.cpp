@@ -1,5 +1,6 @@
 #include "fatcat/metadata_components.h"
 #include "prusa_project.h"
+#include "project_layout.h"
 #include "supported_targets.h"
 
 #include <algorithm>
@@ -783,9 +784,13 @@ std::pair<bool, std::vector<ModelInput>> parse_model_inputs(
     return {multi_model, std::move(models)};
 }
 
-// Bambu serializes one nozzle diameter per physical head, including equal diameters.
-std::string manual_plate_maps(const json &request, const json &project,
-                              const std::string &slicer_id) {
+struct ManualPlateMaps {
+    std::string extruders;
+    std::string volumes;
+    const char *mode() const { return volumes.empty() ? "Manual" : "Nozzle Manual"; }
+};
+
+ManualPlateMaps manual_plate_maps(const json &request, json &project, const std::string &slicer_id) {
     const auto plate = request.find("plate");
     if (plate == request.end() || !plate->contains("filament_maps")) return {};
     if (slicer_id != "BambuStudio") {
@@ -798,15 +803,45 @@ std::string manual_plate_maps(const json &request, const json &project,
         invalid("request.plate.filament_maps must match the final material slot count " +
                 std::to_string(slots.size()));
     }
-    std::string result;
+    const auto tool_capacity = detail::hotend_tool_capacity(project);
+    const auto head_count = tool_capacity.value_or(nozzles.size());
+    const auto installed = tool_capacity ? detail::normalize_hotend_inventory(project, *tool_capacity)
+                                         : std::map<std::size_t, std::size_t>{};
+    ManualPlateMaps result;
+    json nozzle_map = json::array();
+    json volume_map = json::array();
     for (const auto &head : maps) {
         if (!head.is_number_unsigned() || head.get<std::uint64_t>() == 0 ||
-            head.get<std::uint64_t>() > nozzles.size()) {
+            head.get<std::uint64_t>() > head_count) {
             invalid("request.plate.filament_maps must contain integer head IDs from 1 to " +
-                    std::to_string(nozzles.size()));
+                    std::to_string(head_count));
         }
-        if (!result.empty()) result.push_back(' ');
-        result += id_text(head.get<std::uint64_t>());
+        if (!result.extruders.empty()) result.extruders.push_back(' ');
+        result.extruders += tool_capacity ? "1" : id_text(head.get<std::uint64_t>());
+        if (tool_capacity) {
+            const auto slot = head.get<std::size_t>() - 1;
+            const auto it = installed.find(slot);
+            if (it == installed.end()) {
+                json heads = json::array();
+                for (const auto &tool : installed) heads.push_back(tool.first + 1);
+                const auto material_slot = nozzle_map.size() + 1;
+                const json detail = {{"kind", "hotend_not_installed"}, {"field", "plate.filament_maps"},
+                    {"material_slot", material_slot}, {"requested_head", slot + 1}, {"installed_heads", heads}};
+                throw MetadataComponentsError("physical head " + std::to_string(slot + 1) +
+                    " requested for material slot " + std::to_string(material_slot) + " is not installed", detail.dump());
+            }
+            const auto volume = std::to_string(it->second);
+            nozzle_map.push_back(std::to_string(slot));
+            volume_map.push_back(volume);
+            if (!result.volumes.empty()) result.volumes.push_back(' ');
+            result.volumes += volume;
+        }
+    }
+    if (tool_capacity) {
+        project["filament_nozzle_map"] = std::move(nozzle_map);
+        project["filament_volume_map"] = std::move(volume_map);
+        project["filament_map"] = json::array_t(slots.size(), "1");
+        project["filament_map_mode"] = result.mode();
     }
     return result;
 }
@@ -817,7 +852,7 @@ std::string build_model_settings(const json &request,
                                  std::string_view bed_type_field,
                                  const json &resources,
                                  const json &component_plan,
-                                 const std::string &manual_maps,
+                                 const ManualPlateMaps &manual_maps,
                                  bool qidi_studio) {
     const auto assembly_id = required_id(request, "assembly_id", "request");
     const auto source_file = required_text(request, "source_file", "request");
@@ -886,9 +921,9 @@ std::string build_model_settings(const json &request,
                  "request.plate.locked");
     add_metadata(document, plate_element, "bed_type", bed_type,
                  bed_type_field);
-    if (!manual_maps.empty()) {
-        add_metadata(document, plate_element, "filament_map_mode", "Manual");
-        add_metadata(document, plate_element, "filament_maps", manual_maps);
+    if (!manual_maps.extruders.empty()) {
+        add_metadata(document, plate_element, "filament_map_mode", manual_maps.mode());
+        add_metadata(document, plate_element, "filament_maps", manual_maps.extruders);
     } else {
         if (component_plan.contains("filament_map_mode")) {
             add_metadata(document, plate_element, "filament_map_mode",
@@ -907,7 +942,9 @@ std::string build_model_settings(const json &request,
             add_metadata(document, plate_element, "filament_maps", maps);
         }
     }
-    if (component_plan.value("filament_volume_maps", std::string()) == "constant_zero") {
+    if (!manual_maps.volumes.empty()) {
+        add_metadata(document, plate_element, "filament_volume_maps", manual_maps.volumes);
+    } else if (component_plan.value("filament_volume_maps", std::string()) == "constant_zero") {
         const auto count = required_id(request, "active_material_count", "request");
         std::string volume_maps;
         for (std::uint64_t index = 0; index < count; ++index) {
@@ -923,13 +960,26 @@ std::string build_model_settings(const json &request,
 
     auto *instance = document.NewElement("model_instance");
     plate_element->InsertEndChild(instance);
+    const auto instance_id = required_identifier(request, "instance_id", "request");
     add_metadata(document, instance, "object_id", id_text(assembly_id));
-    add_metadata(document, instance, "instance_id",
-                 required_identifier(request, "instance_id", "request"),
-                 "request.instance_id");
+    add_metadata(document, instance, "instance_id", instance_id, "request.instance_id");
     add_metadata(document, instance, "identify_id",
                  required_identifier(request, "identify_id", "request"),
                  "request.identify_id");
+    if (request.contains("transform") || request.contains("offset_mm")) {
+        const auto transform = numeric_vector_text(required_member(request, "transform", "request"),
+                                                   12, "request.transform");
+        const auto offset = numeric_vector_text(required_member(request, "offset_mm", "request"),
+                                                3, "request.offset_mm");
+        auto *assemble = document.NewElement("assemble");
+        config->InsertEndChild(assemble);
+        auto *item = document.NewElement("assemble_item");
+        item->SetAttribute("object_id", id_text(assembly_id).c_str());
+        item->SetAttribute("instance_id", instance_id.c_str());
+        item->SetAttribute("transform", transform.c_str());
+        item->SetAttribute("offset", offset.c_str());
+        assemble->InsertEndChild(item);
+    }
     return serialize_xml(document);
 }
 
@@ -981,7 +1031,7 @@ std::string build_merged_model_settings(const std::vector<ModelInput> &models,
                                        const std::string &bed_type,
                                        const json &resources,
                                        std::size_t slot_count,
-                                       const std::string &manual_maps,
+                                       const ManualPlateMaps &manual_maps,
                                        bool emit_lumina_merged_slots_json) {
     tinyxml2::XMLDocument document;
     document.InsertEndChild(
@@ -1099,9 +1149,11 @@ std::string build_merged_model_settings(const std::vector<ModelInput> &models,
                 instance = next;
             }
             set_metadata(document, output_plate, "bed_type", bed_type);
-            if (!manual_maps.empty()) {
-                set_metadata(document, output_plate, "filament_map_mode", "Manual");
-                set_metadata(document, output_plate, "filament_maps", manual_maps);
+            if (!manual_maps.extruders.empty()) {
+                set_metadata(document, output_plate, "filament_map_mode", manual_maps.mode());
+                set_metadata(document, output_plate, "filament_maps", manual_maps.extruders);
+                if (!manual_maps.volumes.empty())
+                    set_metadata(document, output_plate, "filament_volume_maps", manual_maps.volumes);
             }
             for (const char *field : {"thumbnail_file", "thumbnail_no_light_file",
                                       "top_file", "pick_file"}) {
@@ -1674,7 +1726,7 @@ std::string serialize_layer_config_ranges(std::string_view data_json,
 std::string compose_model_metadata(std::string_view project_json,
                                    std::string_view request_json,
                                    std::string_view target_json) {
-    const json project = detail::parse_json_object<MetadataComponentsError>(project_json, "project settings");
+    json project = detail::parse_json_object<MetadataComponentsError>(project_json, "project settings");
     const json request = detail::parse_json_object<MetadataComponentsError>(request_json, "metadata request");
     const json target = detail::parse_json_object<MetadataComponentsError>(target_json, "target data");
     const json &contract = required_object(target, "target_contract", "target data");
@@ -1752,7 +1804,7 @@ std::string compose_model_metadata(std::string_view project_json,
     MetadataParts package_parts;
     package_parts.add_text("model_settings", model_path, settings_media_type, model_xml);
     package_parts.add_text("project_settings", project_path, settings_media_type,
-                           std::string(project_json));
+                           manual_maps.volumes.empty() ? std::string(project_json) : project.dump());
     package_parts.add_text("slice_info", slice_path, settings_media_type, slice_xml);
 
     const json &component_inputs = required_object(

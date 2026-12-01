@@ -13,7 +13,7 @@ import fatcat_metadata as fatcat
 def request(machine="creator-5-pro", nozzle="0.4"):
     return {
         "project_source": "fatcat_native", "slicer_id": "FlashStudio",
-        "application_version": "1.7.19", "machine_uid": "flashforge:" + machine,
+        "application_version": "1.7.23", "machine_uid": "flashforge:" + machine,
         "nozzle_uid": "nozzle:" + nozzle + "mm", "build_plate_uid": "plate:textured-pei",
         "source_materials": [{"name": "PLA", "material_type": "PLA", "colour": colour}
                              for colour in ("#FFFFFF", "#FF0000", "#FFFF00", "#0000FF")],
@@ -23,7 +23,7 @@ def request(machine="creator-5-pro", nozzle="0.4"):
 
 class NativePresetCompatibilityTests(unittest.TestCase):
     def test_anycubic_inherited_process_is_checked_by_the_same_rule(self):
-        selected = {**request(), "slicer_id": "AnycubicSlicerNext", "application_version": "2.0.0.6",
+        selected = {**request(), "slicer_id": "AnycubicSlicerNext", "application_version": "2.0.0.7",
                     "machine_uid": "anycubic:kobra-4", "nozzle_uid": "nozzle:0.8mm"}
         selected.pop("build_plate_uid")
         options = fatcat.list_project_options(selected)
@@ -263,7 +263,7 @@ class AllNativeMachinesCompatibilityTests(unittest.TestCase):
         root = Path(fatcat.__file__).parent / "fatcat_metadata_data/native_project_sources"
         catalog = json.loads((root / "prusa-3/catalog.json").read_text(encoding="utf-8"))
         for source in catalog["sources"]:
-            selection = {"slicer_id": "PrusaSlicer", "application_version": "3.0.0-alpha13",
+            selection = {"slicer_id": "PrusaSlicer", "application_version": "3.0.0-alpha15",
                          "machine_uid": source["machine_uid"], "nozzle_uid": source["nozzle_uid"]}
             with self.subTest(**selection):
                 options = fatcat.list_project_options(selection)

@@ -54,7 +54,8 @@ std::string source_reader_target(const std::string &request_json) {
     }
 }
 
-[[noreturn]] void raise_project_validation(const fatcat::ProjectSettingsError &error) {
+template <typename Error>
+[[noreturn]] void raise_project_validation(const Error &error) {
     if (error.diagnostic_json().empty()) throw py::value_error(error.what());
     const auto type = py::module_::import("fatcat_metadata").attr("ProjectValidationError");
     const auto instance = type(error.what());
@@ -498,7 +499,7 @@ PYBIND11_MODULE(fatcat_metadata, module) {
                 return fatcat::compose_model_metadata_from_data(
                     project_json, request_json, packaged_data_root(""));
             } catch (const fatcat::MetadataComponentsError &error) {
-                throw py::value_error(error.what());
+                raise_project_validation(error);
             } catch (const std::exception &error) {
                 throw py::value_error(error.what());
             }
@@ -513,6 +514,8 @@ PYBIND11_MODULE(fatcat_metadata, module) {
                 const auto description = fatcat::compose_model_metadata_from_data(
                     dictionary_json(project), dictionary_json(request), packaged_data_root(""));
                 return py::module_::import("json").attr("loads")(description).cast<py::dict>();
+            } catch (const fatcat::MetadataComponentsError &error) {
+                raise_project_validation(error);
             } catch (const std::exception &error) {
                 throw py::value_error(error.what());
             }

@@ -5,6 +5,9 @@
 	"from": "system",
 	"setting_id": "EPLAPROECC2",
 	"instantiation": "true",
+	"filament_density": [
+		"1.24"
+	],
 	"filament_max_volumetric_speed": [
 		"20"
 	],
@@ -28,5 +31,23 @@
 		"Elegoo Centauri Carbon 2 0.4 nozzle",
 		"Elegoo Centauri Carbon 2 0.6 nozzle",
 		"Elegoo Centauri Carbon 2 0.8 nozzle"
+	],
+	"eng_plate_temp": [
+		"55"
+	],
+	"eng_plate_temp_initial_layer": [
+		"55"
+	],
+	"hot_plate_temp": [
+		"55"
+	],
+	"hot_plate_temp_initial_layer": [
+		"55"
+	],
+	"textured_plate_temp": [
+		"55"
+	],
+	"textured_plate_temp_initial_layer": [
+		"55"
 	]
 }

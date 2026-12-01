@@ -6,10 +6,10 @@
 	"filament_id": "EPETGB00",
 	"instantiation": "false",
 	"cool_plate_temp": [
-		"0"
+		"70"
 	],
 	"cool_plate_temp_initial_layer": [
-		"0"
+		"70"
 	],
 	"eng_plate_temp": [
 		"70"
@@ -27,7 +27,7 @@
 		"10"
 	],
 	"filament_density": [
-		"1.25"
+		"1.27"
 	],
 	"filament_max_volumetric_speed": [
 		"8"
@@ -76,5 +76,17 @@
 	],
 	"filament_type": [
 		"PETG"
+	],
+	"supertack_plate_temp": [
+		"70"
+	],
+	"supertack_plate_temp_initial_layer": [
+		"70"
+	],
+	"textured_cool_plate_temp": [
+		"70"
+	],
+	"textured_cool_plate_temp_initial_layer": [
+		"70"
 	]
 }

@@ -4,9 +4,12 @@
 #include <array>
 #include <charconv>
 #include <functional>
+#include <limits>
 #include <numeric>
 
 #include "difference_index.h"
+#include "fatcat/metadata_components.h"
+#include "fatcat/wipe_tower.h"
 #include "native_slot_schema.h"
 
 namespace fatcat::detail {
@@ -324,7 +327,106 @@ MaterialLayout device_ranges(const json &project, const SourceDialect &source,
     return ranges_from(widths);
 }
 
+double normalize_hotend_diameter(json &value, const std::string &field) {
+    // Bambu's project JSON loader expects numbers in option arrays to be strings.
+    if (value.is_number()) value = value.dump();
+    double diameter = 0;
+    if (!value.is_string() || !parse_finite_decimal_string(value.get_ref<const std::string &>(), diameter) ||
+        diameter <= 0)
+        throw MetadataComponentsError(field + " must be a finite positive nozzle diameter");
+    return diameter;
+}
+
+void complete_hotend_diameters(json &project, std::size_t total) {
+    auto &diameters = project["extruder_nozzle_diameter"];
+    if (!diameters.is_null() && !diameters.is_array())
+        throw MetadataComponentsError("extruder_nozzle_diameter must be an array of installed nozzle diameters");
+    const bool complete = diameters.is_array() && diameters.size() == total;
+    auto &nominal = project.at("nozzle_diameter").at(0);
+    const bool missing_nominal = nominal.is_null() || nominal == "" || nominal == "nil";
+    std::optional<double> common;
+    std::string common_text;
+    if (!missing_nominal) {
+        common = normalize_hotend_diameter(nominal, "nozzle_diameter[0]");
+        common_text = nominal.get<std::string>();
+    }
+    for (std::size_t i = 0; i < diameters.size(); ++i) {
+        auto &value = diameters.at(i);
+        if (!complete && (value.is_null() || value == "")) continue;
+        const auto field = "extruder_nozzle_diameter[" + std::to_string(i) + "]";
+        const double diameter = normalize_hotend_diameter(value, field);
+        if (complete && !missing_nominal) continue;  // Complete per-slot records may have distinct diameters.
+        if (common && *common != diameter) {
+            if (complete)
+                throw MetadataComponentsError("nozzle_diameter[0] cannot be inferred from mixed extruder_nozzle_diameter values");
+            throw MetadataComponentsError(field + " conflicts with " + common_text +
+                                          " mm while inferring the incomplete extruder_nozzle_diameter table");
+        }
+        if (!common) {
+            common = diameter;
+            common_text = value.get<std::string>();
+        }
+    }
+    if (!common) throw MetadataComponentsError("extruder_nozzle_diameter cannot be inferred without a valid nozzle diameter");
+    if (!complete) diameters = json::array_t(total, common_text);
+    if (missing_nominal) nominal = common_text;
+}
+
 }  // namespace
+
+std::optional<std::size_t> hotend_tool_capacity(const json &project) {
+    const auto mode = project.find("handle_hotend_as_extruder");
+    if (mode == project.end() || !(*mode == "1" || *mode == true || *mode == 1)) return {};
+    const auto diameters = project.find("nozzle_diameter");
+    if (diameters == project.end() || length(*diameters) != 1) return {};
+    const auto counts = project.find("extruder_max_nozzle_count");
+    if (counts == project.end() || !counts->is_array()) return {};
+    std::size_t capacity = 0;
+    for (const auto &count : *counts) capacity = std::max(capacity, native_index(count).value_or(0));
+    return capacity > 1 ? std::optional(capacity) : std::nullopt;
+}
+
+std::map<std::size_t, std::size_t> normalize_hotend_inventory(json &project, std::size_t capacity) {
+    // The changer predicate also accepts typed JSON inputs. Emit Bambu's native option encoding.
+    project["handle_hotend_as_extruder"] = "1";
+    for (auto &limit : project.at("extruder_max_nozzle_count"))
+        if (limit.is_number_unsigned()) limit = limit.dump();
+    const auto counts = project.find("extruder_nozzle_count");
+    if (counts == project.end() || !counts->is_array() || counts->empty())
+        throw MetadataComponentsError("extruder_nozzle_count must specify the installed hotend count");
+    std::size_t total = 0;
+    for (auto &value : *counts) {
+        const auto count = native_index(value);
+        if (!count || *count > std::numeric_limits<std::size_t>::max() - total)
+            throw MetadataComponentsError("extruder_nozzle_count must contain valid non-negative counts");
+        total += *count;
+        if (value.is_number()) value = std::to_string(*count);
+    }
+    const auto types = project.find("extruder_nozzle_volume_type");
+    if (types == project.end() || !types->is_array() || types->size() != total)
+        throw MetadataComponentsError("extruder_nozzle_volume_type must have one entry per installed hotend");
+    if (!total) return {};  // All requested heads are uninstalled.
+    auto &slots = project["extruder_nozzle_slot"];
+    const bool explicit_slots = slots.is_array() && slots.size() == total;
+    // PresetBundle rebuilds the inventory unless both per-slot tables cover every installed record.
+    if (!explicit_slots) slots = json::array_t(total);
+    complete_hotend_diameters(project, total);
+    constexpr std::array<std::string_view, 6> names = {
+        "Standard", "High Flow", "Hybrid", "TPU High Flow", "TPU285", "E3D High Flow"};
+    std::map<std::size_t, std::size_t> installed;
+    for (std::size_t row = 0; row < total; ++row) {
+        const auto slot = explicit_slots ? native_index(slots.at(row)) : std::optional(row);
+        if (!slot || *slot >= capacity)
+            throw MetadataComponentsError("extruder_nozzle_slot is outside the physical hotend range");
+        const auto &type = types->at(row);
+        if (!type.is_string()) throw MetadataComponentsError("unknown installed Bambu nozzle volume type");
+        const auto it = std::find(names.begin(), names.end(), type.get_ref<const std::string &>());
+        if (it == names.end()) throw MetadataComponentsError("unknown installed Bambu nozzle volume type");
+        slots.at(row) = std::to_string(*slot);
+        installed[*slot] = static_cast<std::size_t>(it - names.begin());
+    }
+    return installed;
+}
 
 bool allows_uniform_short_variant(std::string_view key, const json &value) {
     return value == "nil" ||
@@ -350,10 +452,10 @@ SourceDialect TargetDialect::source(const json &project, const json &request) co
         result.slicer = application.slicer;
     }
     // A project format identifies a schema only within its producing slicer.
-    if (result.slicer == application.slicer && !saved_format.empty() && result.version == saved_format)
-        result.version = application.version;
-    else if (const auto release = known_native_release(result.slicer, result.version); !release.empty())
+    if (const auto release = known_native_release(result.slicer, result.version); !release.empty())
         result.version = std::string(release);
+    else if (result.slicer == application.slicer && !saved_format.empty() && result.version == saved_format)
+        result.version = application.version;
     return result;
 }
 
@@ -394,6 +496,11 @@ bool ProjectLayout::describes(const json &project, const json &request, const So
            project.contains("extruder_variant_list") || text_member(project, "from") == "project";
 }
 
+static bool uses_orca_variant_layout(const SourceDialect &source) {
+    return source.slicer == "OrcaSlicer" && (source.version == "2.5.1" || source.version == "2.5.3" ||
+                                           source.version == "02.08.01.55");
+}
+
 void normalize_native_slot_encodings(json &project, const SourceDialect &source, const MaterialContext &materials) {
     if (uses_native_vector_encodings(source)) {
         for (auto &[key, value] : project.items()) {
@@ -418,8 +525,8 @@ void normalize_native_slot_encodings(json &project, const SourceDialect &source,
         if (ids != project.end()) { count = length(*ids); break; }
     }
     if (!count) return;
-    const bool orca_251 = source.slicer == "OrcaSlicer" && source.version == "2.5.1";
-    if (orca_251) {
+    const bool orca_variants = uses_orca_variant_layout(source);
+    if (orca_variants) {
         normalize_orca_variant_tables(project, count);
         // PresetBundle::set_num_filaments keeps the first route and fills new slots.
         for (std::string_view key : {"filament_map", "filament_nozzle_map", "filament_volume_map"}) {
@@ -441,7 +548,7 @@ void normalize_native_slot_encodings(json &project, const SourceDialect &source,
     }
     // The native loader completes a truncated tail from the first load/unload pair.
     auto pairs = project.find("flush_volumes_vector");
-    if (orca_251 && pairs != project.end() && pairs->is_array() && pairs->size() == 8 &&
+    if (orca_variants && pairs != project.end() && pairs->is_array() && pairs->size() == 8 &&
         std::all_of(pairs->begin(), pairs->end(), [](const auto &v) { return v == "140" || v == 140; })) {
         // The CLI can serialize PrintConfig's four default pairs for any palette size.
         const auto fill = pairs->front();
@@ -581,7 +688,10 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
         }
     }
     const bool bbl = source.slicer == "BambuStudio";
-    const bool orca_251 = source.slicer == "OrcaSlicer" && source.version == "2.5.1";
+    const bool orca_variants = uses_orca_variant_layout(source);
+    // 2.4.2 CLI exports can serialize a single native option value for every
+    // filament, including when the owner table has one row per material.
+    const bool orca_242 = source.slicer == "OrcaSlicer" && source.version == "2.4.2";
     for (const auto &[key, value] : project.items()) {
         if (fields.count(key)) continue;
         auto n = length(value);
@@ -630,7 +740,7 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
                 if (entries != project.end())
                     fail("filament_dev_value_count", SlotDomain::directory, entries->size(), "device field has no width entry");
                 layout = device_ranges(project, source, key, count, n);
-            } else if (role == NativeSlotDomain::variant && (orca_251 || !widths.empty())) {
+            } else if (role == NativeSlotDomain::variant && (orca_variants || !widths.empty())) {
                 domain = SlotDomain::variant;
                 if (value.is_primitive() && !value.is_null()) continue; // Scalar preset options are shared.
                 const bool uniform_short = n == count && n > 0 && allows_uniform_short_variant(key, value.front()) &&
@@ -639,14 +749,14 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
                 // When every value agrees, the effective value of every row is known.
                 // Orca 2.5.1 normalize_filament_values_to_variants also accepts
                 // a distinct value per material, or a shared singleton.
-                if (orca_251 && n == 1) layout.slots.assign(count, {0, 1});
-                else if (uniform_short || (orca_251 && n == count)) layout = ranges_from(Widths(count, 1));
+                if ((orca_variants || orca_242) && n == 1) layout.slots.assign(count, {0, 1});
+                else if (uniform_short || (orca_variants && n == count)) layout = ranges_from(Widths(count, 1));
                 else if (!widths.empty() && n == std::accumulate(widths.begin(), widths.end(), std::size_t{0}))
                     layout = ranges_from(widths);
                 else fail(key, domain, n, "material variant values do not match the owner table");
             } else {
                 if (!value.is_array()) continue; // The native filament schema also contains scalar options.
-                if (orca_251 && key == "filament_nozzle_map") {
+                if (orca_variants && key == "filament_nozzle_map") {
                     for (const auto &entry : value) {
                         const auto index = native_index(entry);
                         if (!index || !orca_valid_route(project, key, *index))
@@ -654,7 +764,7 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
                     }
                 }
                 if (n == count) layout = ranges_from(Widths(count, 1));
-                else if (bbl && n == 1 && neutral_mixed_default(key, value.front()))
+                else if (n == 1 && (orca_242 || (bbl && neutral_mixed_default(key, value.front()))))
                     layout.slots.assign(count, {0, 1});
                 else fail(key, domain, n, "expected one material value per slot");
             }

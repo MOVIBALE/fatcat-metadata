@@ -15,25 +15,25 @@
 		"60"
 	],
 	"hot_plate_temp": [
-		"60"
+		"55"
 	],
 	"hot_plate_temp_initial_layer": [
-		"60"
+		"55"
 	],
 	"slow_down_layer_time": [
 		"8"
 	],
 	"textured_plate_temp": [
-		"65"
+		"55"
 	],
 	"textured_plate_temp_initial_layer": [
-		"65"
+		"55"
 	],
 	"pressure_advance": [
 		"0.024"
 	],
 	"filament_density": [
-		"1.32"
+		"1.25"
 	],
 	"nozzle_temperature": [
 		"230"
@@ -49,5 +49,11 @@
 		"Elegoo Centauri Carbon 0.4 nozzle",
 		"Elegoo Centauri Carbon 0.6 nozzle",
 		"Elegoo Centauri Carbon 0.8 nozzle"
+	],
+	"eng_plate_temp": [
+		"55"
+	],
+	"eng_plate_temp_initial_layer": [
+		"55"
 	]
 }

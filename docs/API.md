@@ -13,9 +13,9 @@ native source index and compatibility rules as composition:
 import fatcat_metadata as fatcat
 
 targets = fatcat.list_targets()["targets"]
-machines = fatcat.list_machines("BambuStudio", "02.09.01.70")["sources"]
+machines = fatcat.list_machines("BambuStudio", "02.09.02.62")["sources"]
 choices = fatcat.list_project_options({
-    "slicer_id": "BambuStudio", "application_version": "02.09.01.70",
+    "slicer_id": "BambuStudio", "application_version": "02.09.02.62",
     "machine_uid": "bambu-lab:a1-mini", "nozzle_uid": "nozzle:0.4mm",
     "build_plate_uid": "plate:textured-pei",
 })
@@ -28,7 +28,7 @@ instead of loading the full machine catalog:
 
 ```python
 source = fatcat.native_project_source({
-    "slicer_id": "BambuStudio", "application_version": "02.09.01.70",
+    "slicer_id": "BambuStudio", "application_version": "02.09.02.62",
     "machine_uid": "bambu-lab:p2s", "nozzle_uid": "nozzle:0.4mm",
 })
 ```
@@ -71,7 +71,7 @@ import fatcat_metadata
 selection = {
     "project_source": "fatcat_native",
     "slicer_id": "BambuStudio",
-    "application_version": "02.09.01.70",
+    "application_version": "02.09.02.62",
     "machine_uid": "bambu-lab:a1-mini",
     "nozzle_uid": "nozzle:0.4mm",
     "build_plate_uid": "plate:textured-pei",
@@ -216,7 +216,7 @@ the SDK uses the project's version and the available native layout metadata.
 and `read_project_layout` accept the same source hints and validate the same slot
 boundaries as the composer.
 
-The OrcaSlicer 2.4.2 composition target accepts templates saved by OrcaSlicer
+The OrcaSlicer 2.5.3 composition target accepts templates saved by OrcaSlicer
 2.5.1. OrcaSlicer 2.5.1 and BambuStudio 02.08.01.55 both save project version
 `02.08.01.55`. Archive readers use the Application metadata to identify the
 producer. For settings alone, supply `source_slicer` to select the corresponding
@@ -298,20 +298,60 @@ can be empty. For merged models, supply `objects` instead of the single-model
 fields; each object's `model_index` follows the final one-based build order,
 with source XML, part/slot mappings and actual placement.
 
+For targets with XML model settings, a single model can also supply `transform`
+(12 finite numbers in 3MF transform order) and `offset_mm` (three finite offsets
+in millimetres). Supply both fields together. The SDK writes an `<assemble_item>`
+under `<assemble>` with the plate instance's object and instance IDs, the transform
+and the native `offset` attribute. Omitting both fields preserves the original XML.
+PrusaSlicer uses its native project format and the writer's build placement.
+
+对于使用 XML 模型设置的目标，单件模型可同时传入 `transform`（按 3MF 变换顺序排列的
+12 个有限数值）和 `offset_mm`（3 个以毫米计的有限偏移量）。SDK 在 `<assemble>` 下写入
+一个 `<assemble_item>`，沿用打印盘实例的对象 ID 和实例 ID，并写入变换矩阵及原生 `offset`
+属性。两项均省略时，原 XML 保持不变。PrusaSlicer 使用其原生工程格式，摆放位置由写入方指定。
+
 For Bambu Studio, set `plate.filament_maps` to assign a physical print head
-to every final material slot, including unused slots. Each entry is an integer
-from 1 through the number of entries in the final project's `nozzle_diameter`.
+to every final material slot, including unused slots. Head IDs start at 1 and
+may repeat. On P3C, `extruder_max_nozzle_count` sets the upper bound of 7.
+`extruder_nozzle_count` gives the installed count. Each inventory entry pairs
+its zero-based `extruder_nozzle_slot` with its `extruder_nozzle_volume_type`.
+Without a complete slot list, the SDK writes consecutive physical slots starting at 0.
+It preserves complete per-slot diameter tables. To fill a missing or partial
+`extruder_nozzle_diameter`, the available diameters and the printer's
+`nozzle_diameter` must identify a single positive diameter. Conflicting values raise an error.
+The SDK writes `Nozzle Manual`, logical extruder 1, the physical slots in
+`filament_nozzle_map` and their volume types in the project and plate maps.
+Selecting an uninstalled head raises `ProjectValidationError`. For the caught
+exception `exc`, `exc.detail["kind"]` is `"hotend_not_installed"`.
 For an X2D with red, yellow, blue, black and white slots in that order,
 `[1, 1, 1, 2, 1]` assigns black to head 2. The SDK writes `Manual` and
 `1 1 1 2 1` to the plate in `Metadata/model_settings.config`. On a merge,
 the array follows the final output slot order and overrides the first source
 plate's routing. Omit the array to retain the target's usual plate settings.
 
-Bambu Studio 支持用 `plate.filament_maps` 指定每个最终材料槽对应的物理喷头。
-按输出槽位顺序填写整数，包含未使用的槽位。喷头编号从 1 开始，上限为工程
-`nozzle_diameter` 数组的长度。以红、黄、蓝、黑、白五槽的 X2D 为例，
+Bambu Studio 支持用 `plate.filament_maps` 为每个最终材料槽指定物理喷头，包括未使用的材料槽。
+喷头编号从 1 开始，多个材料槽可以共用一把喷头。P3C 的 `extruder_max_nozzle_count` 指定编号上限 7，
+`extruder_nozzle_count` 指定实装数量。每条库存记录用 `extruder_nozzle_slot` 标出从 0 开始的物理槽位，
+用同一条记录的 `extruder_nozzle_volume_type` 指定容积类型。槽位表不完整时，SDK 从 0 起按记录顺序写全物理槽号。
+完整的逐槽口径表按原顺序保留。`extruder_nozzle_diameter` 缺失或长度不符时，已有口径与打印机
+`nozzle_diameter` 必须能确定唯一正口径才能补齐，数值冲突时报错。
+SDK 写入 `Nozzle Manual`、逻辑挤出机 1、物理槽位表 `filament_nozzle_map` 及工程和打印盘的容积类型表。
+选择未安装的喷头会抛出 `ProjectValidationError`。捕获异常 `exc` 后，
+`exc.detail["kind"]` 的值为 `"hotend_not_installed"`。
+以红、黄、蓝、黑、白五槽的 X2D 为例，
 `[1, 1, 1, 2, 1]` 表示黑料用 2 号喷头，其余用 1 号。合并时传入该数组会覆盖
 首个来源打印盘上的映射。省略该字段沿用原有打印盘设置。
+
+With Bambu Studio 02.09.02.62, P3C CLI slicing follows `filament_nozzle_map`.
+The desktop application omits the plate-level physical nozzle table when saving an
+unsliced 3MF, including after manual grouping. On reopening the project, the
+grouping dialog defaults to head 1. Reassign the AMS and fixed groups before
+slicing in the desktop application. Bambu Studio sets the order within the fixed group.
+
+Bambu Studio 02.09.02.62 的 CLI 对 P3C 按 `filament_nozzle_map` 实际切片。
+桌面版保存未切片 3MF 时未写入打印盘级物理喷嘴表，手动分组后另存的原厂工程也如此。
+重开工程时，分组弹窗默认将材料放回 1 号喷头。在桌面版切片前需重新分配 AMS 组和固定组，
+固定组内的顺序由 Bambu Studio 排定。
 
 The [minimal example](../cpp/examples/python_neroued_consumer/minimal.py)
 shows the three integration steps without the complete CLI's options. The
@@ -334,7 +374,7 @@ template import, slot extraction, layout reading and `patch_wipe_tower` are
 advanced JSON/XML operations; their existing signatures are listed in the
 installed stub and public headers.
 
-`read_project_layout` reports tower volumes in mm³. Snapmaker Orca 2.4.1
+`read_project_layout` reports tower volumes in mm³. Snapmaker Orca 2.4.2
 templates may store one value shared by all spools and flow modes, one value
 per spool, or one per declared flow mode. When spools are reordered, shared
 values are repeated for each selected spool and other columns keep their groups.
@@ -345,7 +385,7 @@ tool. The native tool-change planner also indexes the packed settings by tool
 number, so its paths can exceed the active minimum. Consumers sizing a tower
 can budget these per-tool volumes. Other targets return an empty list.
 
-Snapmaker Orca 2.4.1 的耗材模板支持所有卷和流量档共享一个值、每卷一个值、每个流量档一个值。
+Snapmaker Orca 2.4.2 的耗材模板支持所有卷和流量档共享一个值、每卷一个值、每个流量档一个值。
 重排耗材时，每个选中的槽位得到同一共享值，其他字段保留各自的分组。`purge_volume` 计入每卷耗材当前流量档的最小冲刷量。
 其原生换头规划还会按工具号读取展开的数组，因此实际路径可能用掉更多材料。
 `tower_tool_purge_volumes` 给出各目标工具的占地预算，其他目标返回空列表。

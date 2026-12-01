@@ -3,25 +3,24 @@
 Native profiles are retained unchanged with their actual version and provenance.
 Catalogue availability does not imply every material type or build plate works.
 
-OrcaSlicer 2.4.2 U1 0.4 mm composition uses that release's native machine with
-the recorded Orca 2.2.4 process. For Textured PEI (including the source default),
-the recorded `Snapmaker PLA Basic @U1` material retains its actual 65 °C plate
-and 220 °C nozzle settings. Returned `process_source` and `material_source`
-identify their respective versions.
+Bambu Studio 02.09.02.62 includes Bambu Lab P3C profiles for 0.2, 0.4, 0.6
+and 0.8 mm. Its SwapTek changer carries seven tools on one extruder. Standard
+and High Flow are available at all four diameters. TPU285 is available at 0.4,
+0.6 and 0.8 mm. Textured PEI is the default bed. Engineering and Cool Plate
+SuperTack are also selectable when the material preset supports them.
 
-The installed 2.4.2 catalogue includes machine-compatible `Snapmaker PLA @U1`,
-but its native textured plate temperature is zero; it is usable only on plates
-its actual profile supports. The declared `Snapmaker PLA` default supports
-A250/A350. Neither profile is rewritten. Material selection checks the exact
-machine, requested type and effective plate; incompatible explicit selections
-are rejected.
+OrcaSlicer 2.5.3 supplies native Snapmaker U1 process and material profiles for
+all four diameters. Its 0.4 mm standard process selects `Snapmaker PLA Basic @U1`
+on Textured PEI. The recorded Orca 2.2.4 project retains its original provenance.
+Templates created with 2.4.2 and 2.5.1 use their source release's slot layout.
+Orca 2.5.1 and 2.5.3 share saved format `02.08.01.55`. The root model's
+OrcaSlicer metadata identifies the exact application when present.
 
-Complete native catalogues also supply exact SnapmakerOrca nondefault-nozzle
-and FlashStudio 0.25 mm materials. OrcaSlicer 2.4.2 U1 0.6 mm still has no matching
-PLA source. Updating the native snapshots and reviewing compatibility records
-is described in [MAINTAINERS.md](MAINTAINERS.md).
+The installed Elegoo pack is 01.05.03.08. Snapmaker Orca 2.4.2 bundles pack
+02.03.09.00. For the full snapshot matrix and refresh procedure see
+[MAINTAINERS.md](MAINTAINERS.md).
 
-PrusaSlicer 3.0.0-alpha13 is a preview target with a separate typed project
+PrusaSlicer 3.0.0-alpha15 is a preview target with a separate typed project
 format. Its sources come from native CLI preset resolution, not generated mesh
 projects or renamed Orca profiles. The catalogue covers the application's 32
 default-nozzle FFF selections, each with a native 0.20 mm process and Prusament

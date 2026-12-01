@@ -31,7 +31,7 @@ int main(int argc, char **argv) {
         const std::filesystem::path data_root = argc > 1 ? argv[1] : FATCAT_PUBLIC_DATA_ROOT;
         json request = read_json(FATCAT_EXAMPLE_REQUEST);
         json selection = {{"project_source", "fatcat_native"},
-            {"slicer_id", "BambuStudio"}, {"application_version", "02.09.01.70"},
+            {"slicer_id", "BambuStudio"}, {"application_version", "02.09.02.62"},
             {"machine_uid", "bambu-lab:a1"}, {"nozzle_uid", "nozzle:0.4mm"},
             {"build_plate_uid", "plate:textured-pei"},
             {"source_materials", json::array({{{"name", "PLA"}, {"material_type", "PLA"}, {"colour", "#123456"}}})}};
@@ -77,21 +77,22 @@ int main(int argc, char **argv) {
                   << result.at("parts").size() << " parts, "
                   << result.at("relationships").size() << " relationships\n";
         selection["slicer_id"] = "OrcaSlicer";
-        selection["application_version"] = "2.4.2";
+        selection["application_version"] = "2.5.3";
         selection["machine_uid"] = "snapmaker:u1";
         const auto compatible = json::parse(fatcat::compose_builtin_project_settings(selection.dump(), data_root));
-        if (compatible.at("process_source").at("source_application_version") != "2.2.4") {
-            throw std::runtime_error("consumer lost the historical process provenance");
+        if (json::parse(compatible.at("project_settings_json").get<std::string>()).at("print_settings_id") !=
+                "0.20 Standard @Snapmaker U1 (0.4 nozzle)") {
+            throw std::runtime_error("consumer selected the wrong native U1 process");
         }
-        if (compatible.at("material_source").at("source_application_version") != "2.2.4") {
-            throw std::runtime_error("consumer lost the historical material provenance");
+        if (compatible.at("material_source").at("source_application_version") != "2.5.3") {
+            throw std::runtime_error("consumer selected a different release for U1 materials");
         }
         request["slicer_id"] = selection.at("slicer_id");
         request["application_version"] = selection.at("application_version");
         const auto compatible_metadata = json::parse(fatcat::compose_model_metadata_from_data(
             compatible.at("project_settings_json").get<std::string>(), request.dump(), data_root));
         if (compatible_metadata.at("parts").empty()) throw std::runtime_error("U1 metadata is empty");
-        std::cout << "Fat Cat compatible C++ consumer passed: Orca 2.4.2 hardware, 2.2.4 process/materials\n";
+        std::cout << "Fat Cat compatible C++ consumer passed: Orca 2.5.3 native U1 hardware, process and materials\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << "Fat Cat native C++ consumer failed: " << error.what() << '\n';

@@ -31,9 +31,9 @@ class RetainedSourceRefreshTests(unittest.TestCase):
                     json.dumps({"name": vendor, "version": version}), encoding="utf-8")
 
             manifest(bundled, "Snapmaker", "02.03.04.04")
-            with self.assertRaisesRegex(ValueError, "02.03.04.05"):
+            with self.assertRaisesRegex(ValueError, "02.03.09.00"):
                 refresh._profiles_root("SnapmakerOrca", app, None)
-            manifest(updated, "Snapmaker", "02.03.04.05")
+            manifest(updated, "Snapmaker", "02.03.09.00")
             self.assertEqual(refresh._profiles_root("SnapmakerOrca", app, updated), updated)
             for label, content in ((bundled, b'{"temp":220}\n'), (updated, b'{"temp":220}\r\n')):
                 (label / "sample.json").write_bytes(content)
@@ -43,7 +43,7 @@ class RetainedSourceRefreshTests(unittest.TestCase):
             (updated / "sample.json").write_bytes(b'{"temp":230}\r\n')
             refresh._copy_profile(updated, destination, "SnapmakerOrca", "sample.json", bundled)
             self.assertEqual((destination / relative).read_bytes(), (updated / "sample.json").read_bytes())
-            manifest(updated, "Another vendor", "02.03.04.05")
+            manifest(updated, "Another vendor", "02.03.09.00")
             with self.assertRaisesRegex(ValueError, "expected Snapmaker"):
                 refresh._profiles_root("SnapmakerOrca", app, updated)
 
@@ -180,13 +180,14 @@ class RetainedSourceRefreshTests(unittest.TestCase):
             change(row['compatibility_project'])
         index = json.loads((refresh.OUTPUT_DIR / 'source-index.json').read_text(encoding='utf-8'))
         entry = copy.deepcopy(next(entry for entry in index['sources'] if 'compatibility_project' in entry))
+        entry['availability']['process'] = 'unavailable'
         target = json.loads((refresh.TARGET_DIR / refresh.TARGET_FILES['OrcaSlicer']).read_text(encoding='utf-8'))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             app = root / 'OrcaSlicer.app'
             (app / 'Contents/Resources/profiles').mkdir(parents=True)
             with (app / 'Contents/Info.plist').open('wb') as file:
-                plistlib.dump({'CFBundleShortVersionString': '2.4.2'}, file)
+                plistlib.dump({'CFBundleShortVersionString': target['target_contract']['application_version']}, file)
             stage = root / 'stage'
             stage.mkdir()
             with patch.object(refresh, '_source_entry', return_value=entry):

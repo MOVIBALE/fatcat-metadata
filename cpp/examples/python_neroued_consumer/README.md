@@ -13,7 +13,7 @@ the installed `fatcat` command; see [first use](../../../docs/FIRST_USE.md).
 
 ## Custom process across slicers
 
-For PrusaSlicer 3.0.0-alpha13, use the installed `prusa` example. It exports
+For PrusaSlicer 3.0.0-alpha15, use the installed `prusa` example. It exports
 a native single-material MK4S project or four coloured parts for MMU3/XL:
 
 ```bash
@@ -76,7 +76,7 @@ This example creates a 20 mm cube and writes a 3MF using Fat Cat's metadata
 composer and the public Neroued 0.4.2 writer API:
 
 1. `builtin_project_request.json` selects the exact FatCat-bundled Bambu Studio
-   02.09.01.70 A1 mini 0.4 mm source and textured PEI plate. The one-argument
+   02.09.02.62 A1 mini 0.4 mm source and textured PEI plate. The one-argument
    `compose_project_settings` dictionary entry resolves its native machine, process, and
    material profile inheritance and returns `project_settings` as a dictionary.
 2. The generator centers the cube on the selected project's rectangular
@@ -110,7 +110,7 @@ python cpp/examples/python_neroued_consumer/write_example.py \
   --output /tmp/fatcat-consumer-example.3mf
 ```
 
-To generate the Orca 2.4.2 U1 sample with its selected native bed geometry:
+To generate the Orca 2.5.3 U1 sample with its selected native bed geometry:
 
 ```bash
 python cpp/examples/python_neroued_consumer/write_example.py \
@@ -120,14 +120,14 @@ python cpp/examples/python_neroued_consumer/write_example.py \
 
 The retained U1 process and material settings are labelled with their actual
 2.2.4 provenance (`process_source` and `material_source`);
-placement uses the composed 2.4.2 hardware's printable area. Run
+placement uses the composed 2.5.3 hardware's printable area. Run
 `verify_3mf.py PATH PROJECT_REQUEST_JSON` after either export to check the
 serialized cube geometry with component and production transforms applied,
 plus material name, colour, and slot against the same selected request.
 The builder reads that palette too; custom sources without an explicit palette
 use the composed project's first material and colour.
 
-For Flash Studio 1.7.19 / AD5X, this request selects blue PLA and overrides layer
+For Flash Studio 1.7.23 / AD5X, this request selects blue PLA and overrides layer
 height to 0.2 mm, wall loops to 3 and outer-wall speed to 47 mm/s:
 
 ```bash

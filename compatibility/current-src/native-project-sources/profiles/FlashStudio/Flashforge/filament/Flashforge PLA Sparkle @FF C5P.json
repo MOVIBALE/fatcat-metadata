@@ -1,0 +1,21 @@
+{
+    "compatible_printers": [
+        "Flashforge Creator 5 Pro 0.4 nozzle",
+        "Flashforge Creator 5 Pro 0.6 nozzle",
+        "Flashforge Creator 5 Pro 0.8 nozzle"
+    ],
+    "filament_extruder_variant": [
+        "Direct Drive Standard"
+    ],
+    "filament_settings_id": [
+        "Flashforge PLA Sparkle @FF C5P"
+    ],
+    "from": "system",
+    "inherits": "Flashforge PLA Basic @FF C5P",
+    "instantiation": "true",
+    "is_custom_defined": "0",
+    "name": "Flashforge PLA Sparkle @FF C5P",
+    "setting_id": "WTplzi2JO3rc7Mdq",
+    "type": "filament",
+    "version": "2.4.0.8"
+}

@@ -1,6 +1,6 @@
 {
     "type": "filament",
-    "filament_id": "GFTPU",
+    "filament_id": "GFGeneric TPU",
     "setting_id": "GFSA04",
     "from": "system",
     "is_custom_defined": "0",

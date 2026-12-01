@@ -150,6 +150,10 @@ def collect(binary: Path, output: Path) -> None:
                 config = query(["--printer-profile", selection,
                                 "--print-profile", process["name"],
                                 "--material-profile", material, "--save"])
+                # The CLI emits material feature maps in hash-table order.
+                for preset in config["preset"]["materials"]:
+                    if "features" in preset:
+                        preset["features"] = dict(sorted(preset["features"].items()))
                 hardware = config["preset"]["hw_config"]
                 # The app creates a random hardware instance UUID on every CLI
                 # invocation. Retain stable preset IDs and a deterministic

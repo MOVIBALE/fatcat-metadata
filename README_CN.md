@@ -38,14 +38,16 @@ Python 环境可选配内置的 `neroued-3mf==0.4.2` 写包适配（`fatcat-meta
 
 | 切片软件 | `slicer_id` | 内置快照版本 |
 | --- | --- | --- |
-| Bambu Studio | `BambuStudio` | `02.09.01.70` |
-| OrcaSlicer | `OrcaSlicer` | `2.4.2` |
+| Bambu Studio | `BambuStudio` | `02.09.02.62` |
+| OrcaSlicer | `OrcaSlicer` | `2.5.3` |
 | QIDI Studio | `QIDIStudio` | `02.07.02.73` |
 | ElegooSlicer | `ElegooSlicer` | `1.5.3.5` |
-| Anycubic Slicer Next | `AnycubicSlicerNext` | `2.0.0.6` |
-| Flash Studio | `FlashStudio` | `1.7.19` |
-| Snapmaker Orca | `SnapmakerOrca` | `2.4.1` |
-| PrusaSlicer（预览版） | `PrusaSlicer` | `3.0.0-alpha13` |
+| Anycubic Slicer Next | `AnycubicSlicerNext` | `2.0.0.7` |
+| Flash Studio | `FlashStudio` | `1.7.23` |
+| Snapmaker Orca | `SnapmakerOrca` | `2.4.2` |
+| PrusaSlicer（预览版） | `PrusaSlicer` | `3.0.0-alpha15` |
+
+拓竹 P3C 支持 0.2、0.4、0.6 和 0.8 mm 喷嘴，最多可装七把 SwapTek PrintTool，默认使用纹理 PEI 打印板。
 
 - **机型与兼容范围：** [`supported-targets.json`](compatibility/current-src/translations/supported-targets.json) 与 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
 - **跨切片器工艺参数：** [docs/PROCESS_SETTINGS.md](docs/PROCESS_SETTINGS.md)（可通过 `fatcat fields --slicer <slicer_id>` 查询）。
@@ -96,7 +98,7 @@ C++ 构建选项与下游接入示例见 [cpp/README.md](cpp/README.md) 与 [cpp
 ```bash
 fatcat --version
 fatcat catalog
-fatcat choices --slicer BambuStudio --application-version 02.09.01.70 \
+fatcat choices --slicer BambuStudio --application-version 02.09.02.62 \
   --machine bambu-lab:a1-mini --nozzle nozzle:0.4mm --plate plate:textured-pei
 ```
 
@@ -108,7 +110,7 @@ import fatcat_metadata as fatcat
 result = fatcat.compose_project_settings({
     "project_source": "fatcat_native",
     "slicer_id": "BambuStudio",
-    "application_version": "02.09.01.70",
+    "application_version": "02.09.02.62",
     "machine_uid": "bambu-lab:a1-mini",
     "nozzle_uid": "nozzle:0.4mm",
     "build_plate_uid": "plate:textured-pei",

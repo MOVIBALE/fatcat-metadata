@@ -25,9 +25,9 @@ json read_json(const std::string &path) {
 
 json device(const std::string &slicer, const std::string &machine,
             const std::string &nozzle = "nozzle:0.4mm") {
-    const std::string version = slicer == "BambuStudio" ? "02.09.01.70" : "2.4.2";
+    const std::string version = slicer == "BambuStudio" ? "02.09.02.62" : "2.5.3";
     const std::string target_name = slicer == "BambuStudio"
-        ? "bambu-studio-02.09.01.70.json" : "orca-slicer-2.4.2.json";
+        ? "bambu-studio-02.09.02.62.json" : "orca-slicer-2.5.3.json";
     const auto target = read_json(
         "compatibility/current-src/translations/targets/" + target_name);
     const auto binding = std::find_if(
@@ -145,7 +145,7 @@ json selection(const json &item, std::size_t count, std::size_t default_source =
 
 json compose(const json &source, const json &request) {
     const std::string filename = request.at("slicer_id") == "BambuStudio"
-        ? "bambu-studio-02.09.01.70.json" : "orca-slicer-2.4.2.json";
+        ? "bambu-studio-02.09.02.62.json" : "orca-slicer-2.5.3.json";
     const auto output = fatcat::compose_project_settings(
         source.dump(), request.dump(),
         read_json("compatibility/current-src/translations/canonical.json").dump(),
@@ -802,7 +802,7 @@ void filament_variant_routing_uses_output_slots_not_material_sources() {
 
 void orca_251_preserved_source_projects_native_axes_before_process_overrides() {
     json source = {
-        {"version", "02.08.01.55"}, {"source_slicer", "OrcaSlicer"},
+        {"version", "02.08.01.55"}, {"source_slicer", "OrcaSlicer"}, {"source_version", "2.5.1"},
         {"printer_model", "Bambu Lab P1S"}, {"nozzle_diameter", {"0.4"}},
         {"curr_bed_type", "Supertack Plate"}, {"filament_settings_id", sequence(9, "Material ")},
         {"filament_colour", repeated(9, "#ABCDEF")}, {"filament_vendor", sequence(9, "Vendor ")},
@@ -817,7 +817,7 @@ void orca_251_preserved_source_projects_native_axes_before_process_overrides() {
             source["filament_extruder_variant"].push_back(variant);
         }
     }
-    json request = {{"slicer_id", "OrcaSlicer"}, {"application_version", "2.4.2"},
+    json request = {{"slicer_id", "OrcaSlicer"}, {"application_version", "2.5.3"},
                     {"hardware_mode", "preserve_source"}, {"material_mode", "preserve_template"},
                     {"preserve_source_material_settings", true}, {"filament_slot_mode", "compact"},
                     {"source_materials", repeated(7, json{{"colour", "#ABCDEF"}})},
@@ -864,7 +864,7 @@ void add_two_variants(json &source) {
 json native_selection(const json &source, const std::vector<std::size_t> &slots) {
     json palette = json::array();
     for (auto slot : slots) palette.push_back({{"name", "Output"}, {"colour", source.at("filament_colour").at(slot)}});
-    return {{"slicer_id", "OrcaSlicer"}, {"application_version", "2.4.2"}, {"hardware_mode", "preserve_source"},
+    return {{"slicer_id", "OrcaSlicer"}, {"application_version", "2.5.3"}, {"hardware_mode", "preserve_source"},
             {"filament_slot_mode", "compact"}, {"preserve_source_material_settings", true},
             {"filament_source_slots", slots}, {"source_materials", palette}};
 }

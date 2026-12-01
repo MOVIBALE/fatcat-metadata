@@ -5,6 +5,9 @@
 	"from": "system",
 	"setting_id": "EPETGTRANSEC",
 	"instantiation": "true",
+	"filament_density": [
+		"1.24"
+	],
 	"pressure_advance": [
 		"0.024"
 	],

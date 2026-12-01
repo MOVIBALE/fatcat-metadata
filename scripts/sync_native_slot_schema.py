@@ -25,6 +25,7 @@ BAMBU = (
 ORCA = (
     ("2.4.2", "8500fcdccaa10b5099ac20d252af3a7c560046f1"),
     ("2.5.1", "eef7710cb102fdb51a9bcdbd9efd61047f44774a"),
+    ("2.5.3", "40c05129f566f3aef354ef4f9a6b3761fc678365"),
 )
 SOURCE = "src/libslic3r/"
 PROFILE_DIR = "resources/profiles/"
@@ -450,13 +451,15 @@ def main():
                     raise ValueError(f"conflicting native vector delimiters for {key} in {slicer} {version}")
         releases.append((slicer, version, domains))
         rows, id_rows = {}, {}
+        # An Orca template can use options defined only in that release's filament presets.
+        if slicer == "OrcaSlicer" or device:
+            files = profile_files(repo, commit)
+            material_extensions(registered_profiles(files), domains)
         if device:
             assert len(device) == 8 and (not device_keys or device_keys == device)
             device_keys = device
             defaults = device_defaults(config, device)
             assert '"Default Filament"' in bundle
-            files = profile_files(repo, commit)
-            material_extensions(registered_profiles(files), domains)
             profile_rows, id_rows = profile_widths(files, defaults, 'get_extra_compatible_printers_by_full_stat' in bundle)
             for name, widths in profile_rows.items():
                 stem, _, suffix = name.partition(" @")

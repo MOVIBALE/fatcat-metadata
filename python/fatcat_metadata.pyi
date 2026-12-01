@@ -1,4 +1,4 @@
-from typing import Any, NotRequired, Required, TypedDict, overload
+from typing import Any, Literal, NotRequired, Required, TypedDict, overload
 
 _Object = dict[str, Any]
 
@@ -125,9 +125,18 @@ class _TemplateLayoutError(TypedDict):
     source_version: str
     reason: str
 
+
+class _UninstalledHotendError(TypedDict):
+    kind: Literal["hotend_not_installed"]
+    field: Literal["plate.filament_maps"]
+    material_slot: int
+    requested_head: int
+    installed_heads: list[int]
+
+
 class ProjectValidationError(ValueError):
     """A user-correctable native selection failure with structured diagnostics."""
-    detail: _MaterialSelection | _TemplateLayoutError
+    detail: _MaterialSelection | _TemplateLayoutError | _UninstalledHotendError
 
 
 def resolve_project_materials(request: _ProjectRequest) -> _MaterialSelection:
@@ -205,6 +214,9 @@ class _ModelRequest(TypedDict, total=False):
     identify_id: str
     source_file: str
     parts: list[_ModelPart]
+    # Optional pair for native XML assembly placement: 12 transform values and 3 offsets in mm.
+    transform: list[float]
+    offset_mm: list[float]
     active_material_count: int
     objects: list[_MergedModel]
 

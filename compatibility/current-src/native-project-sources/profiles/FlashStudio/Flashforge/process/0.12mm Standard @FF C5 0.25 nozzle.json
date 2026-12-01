@@ -5,6 +5,7 @@
         "Flashforge Creator 5 Pro 0.25 nozzle"
     ],
     "from": "system",
+    "exclude_object": "0",
     "inherits": "0.10mm Standard @FF AD5X 0.25 nozzle",
     "initial_layer_print_height": "0.1",
     "setting_id": "rcKQBKZJvCfrfzqV",
@@ -24,5 +25,6 @@
     "small_perimeter_speed": "30",
     "standby_temperature_delta": "-100",
     "top_solid_infill_flow_ratio": "1",
+    "wipe_tower_extra_rib_length": "10",
     "version": "2.1.1.0"
 }

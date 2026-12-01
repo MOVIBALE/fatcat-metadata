@@ -40,25 +40,23 @@ bool same_version(View a, View b) {
     return a.empty() && b.empty();
 }
 
-std::optional<std::size_t> release_index(View slicer, View version) {
-    std::optional<std::size_t> by_format;
-    bool ambiguous = false;
+unsigned release_mask(View slicer, View version) {
+    unsigned by_format = 0;
     for (std::size_t i = 0; i < std::size(releases); ++i) {
         const auto &r = releases[i];
         if (slicer != r.slicer) continue;
-        if (same_version(version, r.version)) return i;
+        if (same_version(version, r.version)) return 1u << i;
         if (!r.saved_format.empty() && same_version(version, r.saved_format)) {
-            ambiguous = by_format.has_value();
-            by_format = i;
+            by_format |= 1u << i;
         }
     }
-    return ambiguous ? std::nullopt : by_format;
+    return by_format;
 }
 
 unsigned shared_release_mask(View version) {
-    const auto bambu = release_index("BambuStudio", version);
-    const auto orca = release_index("OrcaSlicer", version);
-    return bambu && orca ? (1u << *bambu) | (1u << *orca) : 0;
+    const auto bambu = release_mask("BambuStudio", version);
+    const auto orca = release_mask("OrcaSlicer", version);
+    return bambu && orca ? bambu | orca : 0;
 }
 
 // Without a producer, the preset or filament ID proves a device width only
@@ -80,8 +78,8 @@ const T *lookup_name(const T (&table)[N], View name) {
 template<std::size_t N>
 std::optional<std::size_t> device_width(View slicer, View version, View key, const ProfileStem *stem,
                                        View suffix, const View (&suffixes)[N], const ProfileSlot *entries) {
-    const auto release = release_index(slicer, version);
-    if (!stem || !release || *release >= release_widths[0].size()) return std::nullopt;
+    const auto mask = release_mask(slicer, version);
+    if (!stem || !mask) return std::nullopt;
     const auto field = std::lower_bound(std::begin(device_keys), std::end(device_keys), key);
     if (field == std::end(device_keys) || *field != key) return std::nullopt;
     const auto suffix_entry = std::lower_bound(std::begin(suffixes), std::end(suffixes), suffix);
@@ -92,16 +90,28 @@ std::optional<std::size_t> device_width(View slicer, View version, View key, con
     const auto entry = std::lower_bound(first, last, suffix_id,
         [](const ProfileSlot &value, std::size_t id) { return value.suffix < id; });
     if (entry == last || entry->suffix != suffix_id) return std::nullopt;
-    const auto &widths = width_classes[release_widths[entry->releases][*release]];
-    const std::size_t width = widths[field - std::begin(device_keys)];
-    return width ? std::optional<std::size_t>(width) : std::nullopt;
+    const auto &classes = release_widths[entry->releases];
+    std::optional<std::size_t> width;
+    for (std::size_t i = 0; i < classes.size(); ++i) {
+        if (!(mask & (1u << i))) continue;
+        const auto candidate = width_classes[classes[i]][field - std::begin(device_keys)];
+        if (!candidate || (width && *width != candidate)) return std::nullopt;
+        width = candidate;
+    }
+    return width;
 }
 
 }  // namespace
 
 View known_native_release(View slicer, View version) {
-    const auto release = release_index(slicer, version);
-    return release ? releases[*release].version : View{};
+    const auto mask = release_mask(slicer, version);
+    for (std::size_t i = 0; i < std::size(releases); ++i) {
+        if (mask & (1u << i)) {
+            // A shared format identifies the common schema, not an application patch.
+            return mask == (1u << i) ? releases[i].version : releases[i].saved_format;
+        }
+    }
+    return {};
 }
 
 bool shared_bambu_orca_format(View version) { return shared_release_mask(version) != 0; }
@@ -145,7 +155,7 @@ NativeVectorEncoding native_vector_encoding(View key) {
 }
 
 NativeSlotDomain native_slot_domain(View slicer, View version, View key) {
-    const auto release = release_index(slicer, version);
+    const auto release = release_mask(slicer, version);
     const auto *field = lookup_name(fields, key);
     if (!field) return NativeSlotDomain::unknown;
     const auto &masks = field_masks[field->masks];
@@ -154,7 +164,7 @@ NativeSlotDomain native_slot_domain(View slicer, View version, View key) {
         mask = shared_release_mask(version);
         if (!mask) return NativeSlotDomain::unknown;
     } else if (release) {
-        mask = 1u << *release;
+        mask = release;
     } else {
         std::size_t count = 0;
         for (std::size_t i = 0; i < std::size(releases); ++i) {
@@ -175,7 +185,8 @@ NativeSlotDomain native_slot_domain(View slicer, View version, View key) {
     if ((masks.variant & mask) == mask) return NativeSlotDomain::variant;
     if ((masks.device & mask) == mask) return NativeSlotDomain::device;
     if ((masks.fixed & mask) == mask) return NativeSlotDomain::fixed;
-    if (!release && (slicer.empty() || slicer == "OrcaSlicer") && ((masks.material | masks.variant | masks.device) & mask))
+    if ((!release || (mask & (mask - 1))) && (slicer.empty() || slicer == "OrcaSlicer") &&
+        ((masks.material | masks.variant | masks.device) & mask))
         return NativeSlotDomain::ambiguous;
     return NativeSlotDomain::unknown;
 }
