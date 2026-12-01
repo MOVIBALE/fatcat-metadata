@@ -771,6 +771,13 @@ class NativeSlotEncodingTests(unittest.TestCase):
                    "preserve_source_material_settings": petg is None, **options}
         return fatcat.compose_project_settings(source, request)["project_settings"]
 
+    def test_orca_242_preset_only_bed_temperatures_follow_the_material(self):
+        source = {**self.base, "version": "02.06.00.51", "bed_temperature": ["60", "75"],
+                  "bed_temperature_initial_layer": ["65", "80"]}
+        out = self.compose(source, (1, 0), source_slicer="OrcaSlicer", source_version="2.4.2")
+        self.assertEqual(out["bed_temperature"], ["75", "60"])
+        self.assertEqual(out["bed_temperature_initial_layer"], ["80", "65"])
+
     def test_serialized_thermal_vectors_use_the_same_slot_axes(self):
         high, temp = "nozzle_temperature_range_high", "nozzle_temperature"
         source = {**self.base, **self.variants, temp: ["210"] * 4}

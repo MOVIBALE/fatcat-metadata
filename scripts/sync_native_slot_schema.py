@@ -451,13 +451,15 @@ def main():
                     raise ValueError(f"conflicting native vector delimiters for {key} in {slicer} {version}")
         releases.append((slicer, version, domains))
         rows, id_rows = {}, {}
+        # An Orca template can use options defined only in that release's filament presets.
+        if slicer == "OrcaSlicer" or device:
+            files = profile_files(repo, commit)
+            material_extensions(registered_profiles(files), domains)
         if device:
             assert len(device) == 8 and (not device_keys or device_keys == device)
             device_keys = device
             defaults = device_defaults(config, device)
             assert '"Default Filament"' in bundle
-            files = profile_files(repo, commit)
-            material_extensions(registered_profiles(files), domains)
             profile_rows, id_rows = profile_widths(files, defaults, 'get_extra_compatible_printers_by_full_stat' in bundle)
             for name, widths in profile_rows.items():
                 stem, _, suffix = name.partition(" @")
