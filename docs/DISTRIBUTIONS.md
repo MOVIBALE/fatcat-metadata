@@ -15,17 +15,17 @@ The existing CI remains separate.
 ## Install the Python release / 安装 Python 发行
 
 ```bash
-python -m pip install --only-binary=:all: fatcat-metadata==0.1.8
+python -m pip install --only-binary=:all: fatcat-metadata==0.1.12
 fatcat --version
 fatcat catalog
 ```
 
-For complete 3MF examples, install `fatcat-metadata[examples]==0.1.8`.
-The [PyPI files page](https://pypi.org/project/fatcat-metadata/0.1.8/#files)
+For complete 3MF examples, install `fatcat-metadata[examples]==0.1.12`.
+The [PyPI files page](https://pypi.org/project/fatcat-metadata/0.1.12/#files)
 provides the same wheels for offline installation. PyPI files do not require
 GitHub sign-in and do not expire like Actions artifacts.
 
-完整示例可安装 `fatcat-metadata[examples]==0.1.8`。PyPI 文件页可下载相同 wheel 供离线安装，
+完整示例可安装 `fatcat-metadata[examples]==0.1.12`。PyPI 文件页可下载相同 wheel 供离线安装，
 不需要登录 GitHub，也不受 Actions 附件有效期限制。
 
 ## Build targets / 构建目标

@@ -217,10 +217,13 @@ and `read_project_layout` accept the same source hints and validate the same slo
 boundaries as the composer.
 
 The OrcaSlicer 2.4.2 composition target accepts templates saved by OrcaSlicer
-2.5.1. The producer can be identified by its application version or its
-`02.08.01.55` project format. For an unindexed Orca version, slot selection
-uses the field roles shared by the indexed releases. A selection that needs a
-field with an ambiguous slot axis raises `ProjectValidationError`.
+2.5.1. OrcaSlicer 2.5.1 and BambuStudio 02.08.01.55 both save project version
+`02.08.01.55`. Archive readers use the Application metadata to identify the
+producer. For settings alone, supply `source_slicer` to select the corresponding
+schema. Without that hint, a changed slot order or count requires both schemas
+to agree on each affected field's axis. An unindexed Orca version uses the
+axes shared by its indexed releases, including when the owner vector is absent.
+A selection that needs an ambiguous axis raises `ProjectValidationError`.
 
 A slot selection moves the material, its nozzle variants, its device settings
 and the corresponding rows and columns of every flush matrix together.

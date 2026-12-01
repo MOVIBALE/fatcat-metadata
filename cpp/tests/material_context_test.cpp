@@ -73,9 +73,22 @@ void check_source_versions() {
     using fatcat::detail::known_native_release;
     using fatcat::detail::native_slot_domain;
     using Domain = fatcat::detail::NativeSlotDomain;
-    require(known_native_release("OrcaSlicer", "2.5.1") == "2.5.1" &&
-            dialect.source({{"version", "02.08.01.55"}}, {}).version == "2.5.1",
-            "Orca 2.5.1 and its saved format must select the exact producer");
+    const json shared = {{"version", "02.08.01.55"}};
+    require(known_native_release("OrcaSlicer", "02.08.01.55") == "2.5.1" &&
+            known_native_release("BambuStudio", "2.8.1.55") == "02.08.01.55" &&
+            dialect.source(shared, {{"source_slicer", "OrcaSlicer"}}).version == "2.5.1" &&
+            dialect.source(shared, {}).slicer.empty() && dialect.source(shared, {}).version == "02.08.01.55",
+            "the shared saved format identifies a release only with a producer");
+    require(native_slot_domain("", "2.8.1.55", "filament_bridge_speed") == Domain::ambiguous &&
+            native_slot_domain("", "2.8.1.55", "additional_cooling_fan_speed") == Domain::ambiguous &&
+            native_slot_domain("", "2.8.1.55", "nozzle_temperature") == Domain::variant,
+            "headless projects must use the two exact releases' shared axes");
+    using fatcat::detail::native_device_width;
+    const auto drying = "filament_dev_ams_drying_temperature";
+    require(native_device_width("", "02.08.01.55", "Bambu PLA Basic @BBL P1S 0.4 nozzle", drying) == 4 &&
+            native_device_width("BambuStudio", "02.08.01.55", "Bambu ABS @base", drying) == 4 &&
+            !native_device_width("", "02.08.01.55", "Bambu ABS @base", drying),
+            "headless device widths must be proven in both catalogs");
     require(native_slot_domain("OrcaSlicer", "2.5.1", "additional_cooling_fan_speed") == Domain::variant &&
             native_slot_domain("OrcaSlicer", "2.4.2", "additional_cooling_fan_speed") == Domain::material,
             "each Orca release must use its own cooling fan axis");

@@ -235,6 +235,8 @@ struct MaterialSelection {
     bool petg = false;
     bool apply_override = true;
     bool allow_petg_fallback = true;
+
+    bool generates_petg() const { return apply_override && !source_index && petg && allow_petg_fallback; }
 };
 
 MaterialSelection material_selection(const json &material, const json &source,
@@ -374,28 +376,49 @@ json petg_value(const std::string &key, const json &current, const MaterialSelec
 
 // Exact preset selections have already been projected. Only the legacy generated
 // PETG fallback changes values, within each output material's own variant group.
-void apply_projected_material_overrides(json &project, const ProjectLayout &layout, const SlotPlan &plan,
+void apply_projected_material_overrides(json &project, const json &source, const ProjectLayout &layout, const SlotPlan &plan,
                                         const std::vector<MaterialSelection> &selections) {
     if (std::none_of(selections.begin(), selections.end(), [](const auto &m) {
-        return m.apply_override && !m.source_index && m.petg && m.allow_petg_fallback;
+        return m.generates_petg();
     })) return;
+    const auto owners = layout.fields.find("filament_self_index");
     for (const auto &[key, field] : layout.fields) {
         if (field.domain != SlotDomain::material && field.domain != SlotDomain::variant) continue;
-        auto &values = project.at(key);
-        std::size_t offset = 0;
+        const auto &values = source.at(key);
+        std::map<std::size_t, json> edits;
         for (std::size_t i = 0; i < selections.size(); ++i) {
-            const auto width = layout.ranges(key).slots[plan.source_slots[i]].size;
-            const auto &material = selections[i];
-            if (material.apply_override && !material.source_index && material.petg && material.allow_petg_fallback) {
-                for (std::size_t j = offset; j < offset + width; ++j) {
-                    auto replacement = petg_value(key, values[j], material);
-                    if (replacement.is_null() || replacement == values[j]) continue;
-                    values[j] = std::move(replacement);
-                    mark_slot_difference(project, i, key);
-                }
+            if (!selections[i].generates_petg()) continue;
+            const auto slot = plan.source_slots[i];
+            const auto encoded = layout.range(key, slot);
+            json group;
+            for (std::size_t row = 0; row < encoded.size; ++row) {
+                const auto &effective = values.at(encoded.begin + row);
+                auto replacement = petg_value(key, effective, selections[i]);
+                if (replacement.is_null() || replacement == effective) continue;
+                if (group.is_null()) group = field.layout.group(values, slot);
+                group.at(row) = std::move(replacement);
             }
-            offset += width;
+            if (!group.is_null()) {
+                edits.emplace(i, std::move(group));
+                mark_slot_difference(project, i, key);
+            }
         }
+        if (edits.empty()) continue;
+        // An actual edit needs independent rows for every output slot,
+        // including the unselected tail in preserve mode.
+        json expanded = json::array();
+        for (std::size_t i = 0; i < plan.source_slots.size(); ++i) {
+            const auto slot = plan.source_slots[i];
+            const auto encoded = layout.range(key, slot);
+            const auto width = field.domain == SlotDomain::variant && owners != layout.fields.end()
+                ? owners->second.layout.slots.at(slot).size : 1;
+            const auto edit = edits.find(i);
+            for (std::size_t j = 0; j < width; ++j) {
+                const auto row = encoded.size == 1 ? 0 : j;
+                expanded.push_back(edit == edits.end() ? values.at(encoded.begin + row) : edit->second.at(row));
+            }
+        }
+        project[key] = std::move(expanded);
     }
 }
 
@@ -412,7 +435,7 @@ void apply_materials(json &project, const json &source,
         : json::array();
     json differences = source_differences;
     const bool generated_petg = std::any_of(selected.begin(), selected.end(), [](const auto &item) {
-        return item.apply_override && item.petg && item.allow_petg_fallback && !item.source_index;
+        return item.generates_petg();
     });
     if (complete_native_defaults && generated_petg) {
         // Native PLA defaults fill untouched slots; petg_value supplies the
@@ -773,7 +796,7 @@ std::optional<std::size_t> apply_source_project_settings(json &project, const js
                 plan.source_slots.push_back(from);
             }
             layout.project(project, source, plan);
-            apply_projected_material_overrides(project, layout, plan, selected_materials);
+            apply_projected_material_overrides(project, source, layout, plan, selected_materials);
         } else if (preserve_materials || scoped_markers) {
             preserve_selected_slots(project, source, selection_request, count,
                 scope.key, scope.offset, scope.trailing,

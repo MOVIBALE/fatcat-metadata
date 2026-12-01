@@ -12,6 +12,7 @@ namespace fatcat::detail {
 namespace {
 using json = nlohmann::json;
 using Widths = std::vector<std::size_t>;
+constexpr const char *slot_identities[] = {"filament_settings_id", "filament_colour", "filament_ids", "filament_type"};
 
 std::optional<std::size_t> positive(std::string_view text) {
     std::size_t number = 0;
@@ -58,6 +59,19 @@ bool field_name(std::string_view text) {
 }
 
 std::size_t length(const json &value) { return value.is_array() ? value.size() : 0; }
+
+// The packaged Orca 2.2.4 U1 project has four physical tools and a single
+// material transition plane. Sparse imports can retain a custom version label.
+bool legacy_u1_plane(const json &project) {
+    if (text_member(project, "printer_model") != "Snapmaker U1") return false;
+    const auto nozzles = project.find("nozzle_diameter");
+    const auto ids = project.find("filament_settings_id");
+    const auto matrix = project.find("flush_volumes_matrix");
+    if (nozzles == project.end() || length(*nozzles) != 4 || ids == project.end() || matrix == project.end()) return false;
+    const auto slots = length(*ids);
+    const auto cells = length(*matrix);
+    return slots && cells / slots == slots && cells % slots == 0;
+}
 
 // Bambu saves disabled mixed-filament settings as their single schema default.
 // A non-default value has slot identity and cannot use this representation.
@@ -152,9 +166,13 @@ SourceDialect TargetDialect::source(const json &project, const json &request) co
     SourceDialect result{text_member(request, "source_slicer"), text_member(request, "source_version")};
     if (result.slicer.empty()) result.slicer = text_member(project, "source_slicer");
     if (result.slicer.empty()) result.slicer = text_member(project, "slicer_id");
-    if (result.slicer.empty()) result.slicer = application.slicer;
     if (result.version.empty()) result.version = text_member(project, "source_version");
     if (result.version.empty()) result.version = text_member(project, "version");
+    if (result.slicer.empty()) {
+        // The output target cannot identify the writer of a shared saved format.
+        if (shared_bambu_orca_format(result.version)) return result;
+        result.slicer = application.slicer;
+    }
     // A project format identifies a schema only within its producing slicer.
     if (result.slicer == application.slicer && !saved_format.empty() && result.version == saved_format)
         result.version = application.version;
@@ -164,11 +182,20 @@ SourceDialect TargetDialect::source(const json &project, const json &request) co
 }
 
 bool ProjectLayout::describes(const json &project, const json &request, const SourceDialect &dialect) {
+    if (dialect.slicer.empty()) return shared_bambu_orca_format(dialect.version);
     if (dialect.slicer != "BambuStudio" && dialect.slicer != "OrcaSlicer") return false;
+    const bool source_hint = !text_member(request, "source_slicer").empty() || !text_member(request, "source_version").empty() ||
+        !text_member(project, "source_slicer").empty() || !text_member(project, "slicer_id").empty() ||
+        !text_member(project, "source_version").empty();
     // Older Orca projects (including the retained U1 format) use one flush plane
     // for the entire tool changer and predate the independent material-variant axis.
-    if (dialect.slicer == "OrcaSlicer" && !project.contains("filament_self_index"))
-        return !known_native_release(dialect.slicer, dialect.version).empty();
+    if (dialect.slicer == "OrcaSlicer" && !project.contains("filament_self_index")) {
+        if (!source_hint && dialect.version.empty()) return false;
+        if (legacy_orca_slot_format(dialect.version)) return false;
+        // Keep the legacy U1 layout only for an anonymous, non-version label.
+        // Any identified producer or numeric release uses native validation.
+        return source_hint || dialect.version.find_first_of("0123456789") != std::string::npos || !legacy_u1_plane(project);
+    }
     const auto names = project.find("filament_extruder_variant");
     // Standalone settings fragments can omit archive headers. Native variants have
     // names; older target-binding fragments store anonymous ordinal placeholders.
@@ -180,38 +207,49 @@ bool ProjectLayout::describes(const json &project, const json &request, const So
         });
     // Native project archives carry an extruder variant list or scoped preset metadata.
     // A source hint also identifies native fragments that omit the surrounding machine.
-    return named_owners || request.contains("source_slicer") || request.contains("source_version") ||
-           project.contains("source_slicer") || project.contains("source_version") ||
+    return named_owners || source_hint ||
            project.contains("filament_dev_value_count") || project.contains("inherits_group") ||
            project.contains("extruder_variant_list") || text_member(project, "from") == "project";
 }
 
 void normalize_native_slot_encodings(json &project, const SourceDialect &source, const MaterialContext &materials) {
-    if (source.slicer != "BambuStudio" && source.slicer != "OrcaSlicer") return;
-    const auto ids = project.find("filament_settings_id");
-    if (ids == project.end() || !ids->is_array() || ids->empty()) return;
-    const auto count = ids->size();
+    std::size_t count = 0;
+    for (auto key : slot_identities) {
+        const auto ids = project.find(key);
+        if (ids != project.end()) { count = length(*ids); break; }
+    }
+    if (!count) return;
+    const bool orca_251 = source.slicer == "OrcaSlicer" && source.version == "2.5.1";
+    if (orca_251 && !project.contains("filament_self_index")) {
+        auto labels = project.find("filament_extruder_variant");
+        // PresetBundle retains the supplied label and fills missing slots with its default.
+        if (labels != project.end() && labels->is_array() && labels->size() == 1 &&
+            labels->front().is_string() && labels->front() != "")
+            labels->get_ref<json::array_t &>().resize(count, "Direct Drive Standard");
+    }
     // The native loader completes a truncated tail from the first load/unload pair.
     auto pairs = project.find("flush_volumes_vector");
     if (pairs != project.end() && pairs->is_array() && pairs->size() > count && pairs->size() < 2 * count) {
         const auto first_pair = json::array({pairs->at(0), pairs->at(1)});
         while (pairs->size() < 2 * count) pairs->push_back(first_pair[pairs->size() % 2]);
     }
-    // Early FatCat built-in projects stored one combined difference row. Split only
-    // that producer's recognizable encoding; malformed native scope counts still fail.
+    // Split the legacy combined row before projection or a material-specific edit.
     auto differences = project.find("different_settings_to_system");
-    if (source.slicer != "BambuStudio" || text_member(project, "from") != "project" ||
-        text_member(project, "name") != "project_settings" || !project.contains("extruder_variant_list") ||
-        project.contains("inherits_group") || project.contains("filament_dev_value_count") ||
-        differences == project.end() || !differences->is_array() || differences->size() != 1 ||
+    if (differences == project.end() || !differences->is_array() || differences->size() != 1 ||
         !differences->front().is_string()) return;
     const auto tokens = difference_tokens(differences->front().get_ref<const std::string &>());
-    if (!tokens.count("enable_prime_tower") || !tokens.count("filament_colour") ||
-        !tokens.count("filament_multi_colour")) return;
+    const bool legacy_orca = source.slicer == "OrcaSlicer" &&
+        (source.version == "2.4.2" || legacy_orca_slot_format(source.version));
+    const bool built_in_bambu = source.slicer == "BambuStudio" && text_member(project, "from") == "project" &&
+        text_member(project, "name") == "project_settings" && project.contains("extruder_variant_list") &&
+        !project.contains("inherits_group") && !project.contains("filament_dev_value_count") &&
+        tokens.count("enable_prime_tower") && tokens.count("filament_colour") && tokens.count("filament_multi_colour");
+    if (!legacy_orca && !built_in_bambu) return;
     std::vector<std::string> process, filament, printer;
     for (const auto &key : tokens) {
         if (key == "printer_settings_id") printer.push_back(key);
         else if (is_material_domain(materials.source_domain(source, key))) filament.push_back(key);
+        else if (legacy_orca && legacy_orca_printer_option(key)) printer.push_back(key);
         else process.push_back(key);
     }
     *differences = json::array_t(count + 2, render_difference_tokens(filament));
@@ -234,7 +272,10 @@ bool SlotPlan::identity(std::size_t count) const {
     const bool safe_declared = declared_field && field_name(key) && key.find_first_of("0123456789") == key.npos;
     const auto field = selection || known_native_field(key) || safe_declared ? std::string(key) : std::string("unknown");
     const auto slicer = known_native_slicer(source.slicer) ? source.slicer : std::string();
-    const std::string version(known_native_release(slicer, source.version));
+    // An anonymous shared format still has a public, canonical saved version.
+    const auto version_slicer = source.slicer.empty() && shared_bambu_orca_format(source.version)
+        ? std::string_view("BambuStudio") : std::string_view(slicer);
+    const std::string version(known_native_release(version_slicer, source.version));
     json detail = {{"kind", "template_layout_error"}, {"field", field},
         {"domain", domain_name(domain)}, {"source_slots", source_slots}, {"target_slots", target_slots},
         {"actual_length", actual}, {"source_slicer", slicer}, {"source_version", version}, {"reason", reason}};
@@ -251,7 +292,7 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
                              const MaterialContext &materials, std::size_t target_slots)
     : source(std::move(dialect)), target_slots_(target_slots) {
     bool found_count = false;
-    for (const char *key : {"filament_settings_id", "filament_colour", "filament_ids", "filament_type"}) {
+    for (const char *key : slot_identities) {
         const auto it = project.find(key);
         if (it == project.end()) continue;
         const auto n = length(*it);
@@ -336,7 +377,6 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
             const auto size = count + (key == "compatible_machine_expression_group" ? 1 : 2);
             // Native defaults can leave the whole registration vector empty.
             if (value.is_array() && value.empty()) continue;
-            if (!bbl && !orca_251 && key == "different_settings_to_system" && n == 1 && value.front().is_string()) continue;
             if (!value.is_array() || n != size ||
                 !std::all_of(value.begin(), value.end(), [](const auto &v) { return v.is_string(); }))
                 fail(key, SlotDomain::scoped, n, "inconsistent process, filament and machine entries");
@@ -353,7 +393,7 @@ ProjectLayout::ProjectLayout(const json &project, SourceDialect dialect,
             const auto role = materials.source_domain(source, key);
             if (role == NativeSlotDomain::fixed || role == NativeSlotDomain::unknown) continue;
             if (role == NativeSlotDomain::ambiguous) {
-                if (!value.is_array() || value.empty()) continue;
+                if (!source.slicer.empty() && (!value.is_array() || value.empty())) continue;
                 // An unchanged project can retain the original encoding. A
                 // changed slot plan needs proven ranges before copying this field.
                 domain = SlotDomain::unresolved;

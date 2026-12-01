@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstdint>
 #include <iterator>
 
@@ -54,6 +55,21 @@ std::optional<std::size_t> release_index(View slicer, View version) {
     return ambiguous ? std::nullopt : by_format;
 }
 
+unsigned shared_release_mask(View version) {
+    const auto bambu = release_index("BambuStudio", version);
+    const auto orca = release_index("OrcaSlicer", version);
+    return bambu && orca ? (1u << *bambu) | (1u << *orca) : 0;
+}
+
+// Without a producer, the preset or filament ID proves a device width only
+// when both catalogs assign it the same width in this saved format.
+template<class Lookup>
+std::optional<std::size_t> producer_width(View slicer, Lookup lookup) {
+    if (!slicer.empty()) return lookup(slicer);
+    const auto bambu = lookup("BambuStudio");
+    return bambu && bambu == lookup("OrcaSlicer") ? bambu : std::nullopt;
+}
+
 template<class T, std::size_t N>
 const T *lookup_name(const T (&table)[N], View name) {
     const auto found = std::lower_bound(std::begin(table), std::end(table), name,
@@ -88,6 +104,30 @@ View known_native_release(View slicer, View version) {
     return release ? releases[*release].version : View{};
 }
 
+bool shared_bambu_orca_format(View version) { return shared_release_mask(version) != 0; }
+
+bool legacy_orca_printer_option(View key) {
+    return std::binary_search(std::begin(orca_242_printer_keys), std::end(orca_242_printer_keys), key);
+}
+
+bool legacy_orca_slot_format(View version) {
+    // Public Orca versions have three components; its saved formats have four.
+    // Only a complete numeric version can establish that an archive predates
+    // the independent slot axes. Future or unrecognized versions use consensus.
+    if (version.empty() || version.back() == '.') return false;
+    std::array<unsigned, 4> parts{};
+    std::size_t count = 0;
+    while (!version.empty()) {
+        const auto part = version_component(version);
+        if (part.empty() || count == parts.size()) return false;
+        const auto end = part.data() + part.size();
+        const auto parsed = std::from_chars(part.data(), end, parts[count++]);
+        if (parsed.ec != std::errc{} || parsed.ptr != end) return false;
+    }
+    return (count == 3 && parts < std::array<unsigned, 4>{2, 4, 2, 0}) ||
+           (count == 4 && parts < std::array<unsigned, 4>{2, 6, 0, 51});
+}
+
 bool known_native_slicer(View slicer) {
     return std::any_of(std::begin(releases), std::end(releases), [&](const Release &r) { return r.slicer == slicer; });
 }
@@ -102,7 +142,10 @@ NativeSlotDomain native_slot_domain(View slicer, View version, View key) {
     if (!field) return NativeSlotDomain::unknown;
     const auto &masks = field_masks[field->masks];
     unsigned mask = 0;
-    if (release) {
+    if (slicer.empty()) {
+        mask = shared_release_mask(version);
+        if (!mask) return NativeSlotDomain::unknown;
+    } else if (release) {
         mask = 1u << *release;
     } else {
         std::size_t count = 0;
@@ -124,7 +167,7 @@ NativeSlotDomain native_slot_domain(View slicer, View version, View key) {
     if ((masks.variant & mask) == mask) return NativeSlotDomain::variant;
     if ((masks.device & mask) == mask) return NativeSlotDomain::device;
     if ((masks.fixed & mask) == mask) return NativeSlotDomain::fixed;
-    if (!release && slicer == "OrcaSlicer" && ((masks.material | masks.variant | masks.device) & mask))
+    if (!release && (slicer.empty() || slicer == "OrcaSlicer") && ((masks.material | masks.variant | masks.device) & mask))
         return NativeSlotDomain::ambiguous;
     return NativeSlotDomain::unknown;
 }
@@ -134,14 +177,18 @@ std::optional<std::size_t> native_device_width(View slicer, View version, View p
     const auto *stem = lookup_name(profile_stems, profile.substr(0, separator));
     const auto suffix = separator == View::npos ? View{} : profile.substr(separator + 2);
     if (separator != View::npos && suffix.empty()) return std::nullopt;
-    return device_width(slicer, version, key, stem, suffix, profile_suffixes, profile_entries);
+    return producer_width(slicer, [&](View producer) {
+        return device_width(producer, version, key, stem, suffix, profile_suffixes, profile_entries);
+    });
 }
 
 std::optional<std::size_t> native_device_id_width(View slicer, View version, View filament_id, View key,
                                                   View printer) {
     // Orca library profiles cross vendor boundaries. Its ID table is global.
-    const auto *machine = lookup_name(filament_id_stems, slicer == "OrcaSlicer" ? View{} : printer);
-    return device_width(slicer, version, key, machine, filament_id, filament_id_suffixes, filament_id_entries);
+    return producer_width(slicer, [&](View producer) {
+        const auto *machine = lookup_name(filament_id_stems, producer == "OrcaSlicer" ? View{} : printer);
+        return device_width(producer, version, key, machine, filament_id, filament_id_suffixes, filament_id_entries);
+    });
 }
 
 }  // namespace fatcat::detail

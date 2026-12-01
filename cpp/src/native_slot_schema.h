@@ -18,6 +18,9 @@ NativeSlotDomain native_slot_domain(std::string_view slicer, std::string_view ve
                                     std::string_view key);
 // Return canonical public identifiers for diagnostics; never echo unknown input values.
 std::string_view known_native_release(std::string_view slicer, std::string_view version);
+bool shared_bambu_orca_format(std::string_view version);
+bool legacy_orca_slot_format(std::string_view version);
+bool legacy_orca_printer_option(std::string_view key);
 bool known_native_slicer(std::string_view slicer);
 bool known_native_field(std::string_view key);
 
