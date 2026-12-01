@@ -960,13 +960,26 @@ std::string build_model_settings(const json &request,
 
     auto *instance = document.NewElement("model_instance");
     plate_element->InsertEndChild(instance);
+    const auto instance_id = required_identifier(request, "instance_id", "request");
     add_metadata(document, instance, "object_id", id_text(assembly_id));
-    add_metadata(document, instance, "instance_id",
-                 required_identifier(request, "instance_id", "request"),
-                 "request.instance_id");
+    add_metadata(document, instance, "instance_id", instance_id, "request.instance_id");
     add_metadata(document, instance, "identify_id",
                  required_identifier(request, "identify_id", "request"),
                  "request.identify_id");
+    if (request.contains("transform") || request.contains("offset_mm")) {
+        const auto transform = numeric_vector_text(required_member(request, "transform", "request"),
+                                                   12, "request.transform");
+        const auto offset = numeric_vector_text(required_member(request, "offset_mm", "request"),
+                                                3, "request.offset_mm");
+        auto *assemble = document.NewElement("assemble");
+        config->InsertEndChild(assemble);
+        auto *item = document.NewElement("assemble_item");
+        item->SetAttribute("object_id", id_text(assembly_id).c_str());
+        item->SetAttribute("instance_id", instance_id.c_str());
+        item->SetAttribute("transform", transform.c_str());
+        item->SetAttribute("offset", offset.c_str());
+        assemble->InsertEndChild(item);
+    }
     return serialize_xml(document);
 }
 

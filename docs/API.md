@@ -298,6 +298,18 @@ can be empty. For merged models, supply `objects` instead of the single-model
 fields; each object's `model_index` follows the final one-based build order,
 with source XML, part/slot mappings and actual placement.
 
+For targets with XML model settings, a single model can also supply `transform`
+(12 finite numbers in 3MF transform order) and `offset_mm` (three finite offsets
+in millimetres). Supply both fields together. The SDK writes an `<assemble_item>`
+under `<assemble>` with the plate instance's object and instance IDs, the transform
+and the native `offset` attribute. Omitting both fields preserves the original XML.
+PrusaSlicer uses its native project format and the writer's build placement.
+
+对于使用 XML 模型设置的目标，单件模型可同时传入 `transform`（按 3MF 变换顺序排列的
+12 个有限数值）和 `offset_mm`（3 个以毫米计的有限偏移量）。SDK 在 `<assemble>` 下写入
+一个 `<assemble_item>`，沿用打印盘实例的对象 ID 和实例 ID，并写入变换矩阵及原生 `offset`
+属性。两项均省略时，原 XML 保持不变。PrusaSlicer 使用其原生工程格式，摆放位置由写入方指定。
+
 For Bambu Studio, set `plate.filament_maps` to assign a physical print head
 to every final material slot, including unused slots. Head IDs start at 1 and
 may repeat. On P3C, `extruder_max_nozzle_count` sets the upper bound of 7.

@@ -233,6 +233,42 @@ const tinyxml2::XMLElement *metadata(const tinyxml2::XMLElement *parent,
     return nullptr;
 }
 
+void test_single_model_assembly_placement() {
+    auto request = metadata_request();
+    const auto plain = compose(project_data(), request);
+    expect(part_for_role(plain, "model_settings").at("content").get<std::string>().find("<assemble") ==
+               std::string::npos, "omitted placement emitted an assembly");
+
+    request["transform"] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 12.5, -3, 0.75};
+    expect_error([&] { compose(project_data(), request); }, "offset_mm");
+    request["offset_mm"] = {0, 0, 0};
+    const auto placed = compose(project_data(), request);
+    tinyxml2::XMLDocument document;
+    const auto xml = part_for_role(placed, "model_settings").at("content").get<std::string>();
+    expect(document.Parse(xml.c_str()) == tinyxml2::XML_SUCCESS, "invalid assembly XML");
+    const auto *plate = document.RootElement()->FirstChildElement("plate");
+    const auto *assembly = plate ? plate->NextSiblingElement() : nullptr;
+    expect(assembly && std::string(assembly->Name()) == "assemble", "expected assembly after plate");
+    const auto *item = assembly->FirstChildElement("assemble_item");
+    expect(item && !item->NextSiblingElement() && item->Attribute("object_id", "7") &&
+               item->Attribute("instance_id", "9") && item->Attribute("offset", "0 0 0") &&
+               item->Attribute("transform", "1 0 0 0 1 0 0 0 1 12.5 -3 0.75"),
+           "assembly placement or identifiers changed");
+
+    request.erase("transform");
+    expect_error([&] { compose(project_data(), request); }, "transform");
+    request["transform"] = {1, 2};
+    expect_error([&] { compose(project_data(), request); }, "request.transform");
+    request["transform"] = std::vector<int>(12, 1);
+    request["offset_mm"] = {0, 0, "BAD"};
+    expect_error([&] { compose(project_data(), request); }, "request.offset_mm");
+    for (const std::string token : {"NaN", "Infinity", "-Infinity", "1e9999"}) {
+        auto raw = request.dump();
+        raw.replace(raw.find("\"BAD\""), 5, token);
+        expect_error([&] { compose_raw(project_data().dump(), raw); }, "metadata request JSON");
+    }
+}
+
 void test_model_component_preserves_ids_slots_and_text() {
     const json project = project_data();
     const json request = metadata_request();
@@ -801,6 +837,7 @@ void test_orca_omits_bambu_only_components_and_relationships() {
 
 int main() {
     try {
+        test_single_model_assembly_placement();
         test_model_component_preserves_ids_slots_and_text();
         test_target_data_drives_slice_and_root_descriptions();
         test_numeric_layer_ranges_use_final_project_and_preserve_explicit_values();
@@ -819,6 +856,6 @@ int main() {
         std::cerr << "metadata_components_test failed: " << error.what() << '\n';
         return EXIT_FAILURE;
     }
-    std::cout << "metadata_components_test passed: 14 behavior groups\n";
+    std::cout << "metadata_components_test passed: 15 behavior groups\n";
     return EXIT_SUCCESS;
 }

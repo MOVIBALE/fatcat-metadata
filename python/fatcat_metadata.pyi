@@ -214,6 +214,9 @@ class _ModelRequest(TypedDict, total=False):
     identify_id: str
     source_file: str
     parts: list[_ModelPart]
+    # Optional pair for native XML assembly placement: 12 transform values and 3 offsets in mm.
+    transform: list[float]
+    offset_mm: list[float]
     active_material_count: int
     objects: list[_MergedModel]
 

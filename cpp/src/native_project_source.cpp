@@ -19,6 +19,7 @@
 
 #include "filament_projection.h"
 #include "filesystem_path.h"
+#include "json_object.h"
 #include "native_material_selection.h"
 #include "native_preset_compatibility.h"
 #include "prusa_project.h"
@@ -1637,7 +1638,7 @@ std::string compose_project_settings_from_data(std::string_view project_json,
 
 std::string compose_model_metadata_from_data(std::string_view project_json,
     std::string_view request_json, const std::filesystem::path &data_root) {
-    const auto request = json::parse(request_json);
+    const auto request = detail::parse_json_object<MetadataComponentsError>(request_json, "metadata request");
     return compose_model_metadata(project_json, request_json,
         metadata_target_data(request.at("slicer_id").get<std::string>(),
             request.at("application_version").get<std::string>(), data_root));

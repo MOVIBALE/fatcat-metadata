@@ -109,6 +109,61 @@ def model_request(slicer, version):
 
 
 class TargetSelectionTests(unittest.TestCase):
+    def test_single_assembly_item_matches_plate_instance_and_preserves_other_xml(self):
+        request = model_request(*TARGETS[0])
+        request["instance_id"] = 3
+        transform = [1, 0, 0, 0, 1, 0, 0, 0, 1, 12.5, -3, 0.75]
+        plain = fatcat.compose_model_metadata(project(), request)
+        placement = {"transform": transform, "offset_mm": [0, 0, 0]}
+        placed = fatcat.compose_model_metadata(project(), {**request, **placement})
+
+        def model_xml(result):
+            return next(p["content"] for p in result["parts"] if p["role"] == "model_settings")
+
+        xml = model_xml(placed)
+        root = ET.fromstring(xml)
+        self.assertEqual([node.tag for node in root][-2:], ["plate", "assemble"])
+        item, = root.findall("assemble/assemble_item")
+        ids = {node.get("key"): node.get("value") for node in root.findall("plate/model_instance/metadata")}
+        self.assertEqual(item.attrib, {"object_id": ids["object_id"], "instance_id": ids["instance_id"],
+                                      "transform": "1 0 0 0 1 0 0 0 1 12.5 -3 0.75", "offset": "0 0 0"})
+        self.assertEqual((item.get("object_id"), item.get("instance_id")), ("7", "3"))
+        self.assertNotIn("<assemble", model_xml(plain))
+        self.assertEqual("".join(line for line in xml.splitlines(keepends=True)
+                                 if "<assemble" not in line and "</assemble>" not in line), model_xml(plain))
+        encoded = fatcat.compose_model_metadata(json.dumps(project()), json.dumps({**request, **placement}))
+        self.assertEqual(model_xml(json.loads(encoded)), xml)
+
+    def test_single_assembly_rejects_incomplete_or_invalid_placement(self):
+        request = model_request(*TARGETS[0])
+        placement = {"transform": [1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 20, 30], "offset_mm": [0, 0, 0]}
+        for key, values in placement.items():
+            incomplete = {**request, **placement}
+            del incomplete[key]
+            with self.subTest(missing=key), self.assertRaisesRegex(ValueError, key):
+                fatcat.compose_model_metadata(project(), incomplete)
+            for bad in (values[:-1], values + [0], None, [*values[:-1], "0"], [*values[:-1], True]):
+                with self.subTest(field=key, value=bad), self.assertRaisesRegex(ValueError, key):
+                    fatcat.compose_model_metadata(project(), {**request, **placement, key: bad})
+            for bad in (float("nan"), float("inf"), -float("inf")):
+                invalid = {**request, **placement, key: [*values[:-1], bad]}
+                with self.subTest(field=key, value=bad):
+                    with self.assertRaisesRegex(ValueError, "JSON"):
+                        fatcat.compose_model_metadata(project(), invalid)
+                    with self.assertRaisesRegex(ValueError, "JSON"):
+                        fatcat.compose_model_metadata(json.dumps(project()), json.dumps(invalid))
+
+    def test_prusa_single_model_keeps_native_project_placement(self):
+        target = {"slicer_id": "PrusaSlicer", "application_version": "3.0.0-alpha15"}
+        final = fatcat.compose_project_settings({
+            **target, "project_source": "fatcat_native", "machine_uid": "prusa:mk4s", "nozzle_uid": "nozzle:0.4mm",
+            "source_materials": [{"name": "PLA", "material_type": "PLA", "colour": "#112233"}],
+        })["project_settings"]
+        request = {**target, "assembly_id": 7, "parts": [{"part_id": 11, "material_index": 0}]}
+        plain = fatcat.compose_model_metadata(final, request)
+        self.assertEqual(fatcat.compose_model_metadata(final, {**request, "offset_mm": [1, 2, 3]}), plain)
+        self.assertEqual([p["role"] for p in plain["parts"]], ["project_settings"])
+
     def test_manual_plate_heads_follow_final_slots_in_single_and_merged_models(self):
         slicer, version = TARGETS[0]
         final = fatcat.compose_project_settings({
