@@ -706,13 +706,9 @@ void resolve_source_group_sizes(detail::MaterialContext &materials, const json &
 }
 
 void reject_tool_overflow(json &selection, const json &plate, std::size_t slots,
-                          std::size_t tools) {
+                          std::size_t limit, bool includes_ams = false) {
     selection["ready"] = false;
-    selection["issues"].push_back({{"code", "tool_capacity_exceeded"},
-        {"material_index", nullptr}, {"material_name", ""}, {"material_type", ""},
-        {"build_plate_uid", plate.at("build_plate_uid")},
-        {"message", "Selected " + std::to_string(slots) + " material slots for " +
-            std::to_string(tools) + " physical tools"}});
+    selection["issues"].push_back(detail::tool_capacity_issue(plate, slots, limit, includes_ams));
 }
 
 json compose_builtin_project(const json &input_request, const json &canonical,
@@ -845,7 +841,8 @@ json compose_builtin_project(const json &input_request, const json &canonical,
     const auto tool_capacity = detail::hotend_tool_capacity(machine);
     if (const auto limit = detail::material_slot_tool_limit(machine);
         limit && materials.size() > *limit) {
-        reject_tool_overflow(selection, plate, materials.size(), *limit);
+        reject_tool_overflow(selection, plate, materials.size(), *limit,
+                             tool_capacity && *limit > *tool_capacity);
     }
     json material_settings = json::object();
     if (selection.at("ready").get<bool>() && retained_materials) {
@@ -912,9 +909,8 @@ json compose_builtin_project(const json &input_request, const json &canonical,
     }
     if (tool_capacity && materials.size() > *tool_capacity && !project.contains("extruder_ams_count")) {
         // Offline automatic mapping needs the AMS inventory to share its nozzle.
-        constexpr std::size_t slots_per_ams = 4;
         const auto overflow = materials.size() - *tool_capacity;
-        const auto units = 1 + (overflow - 1) / slots_per_ams;
+        const auto units = 1 + (overflow - 1) / detail::slots_per_ams;
         project["extruder_ams_count"] = json::array({"1#0|4#" + std::to_string(units)});
     }
 
@@ -1157,7 +1153,10 @@ json resolve_prusa_materials(const json &input, const json &target,
     // Preserve that public contract while resolving the caller's logical slots.
     if (request.contains("native_filament_profile_names")) {
         const auto names = request.at("native_filament_profile_names");
-        if (names.is_array() && !names.empty() && names.size() != materials.size()) {
+        if (overflow && names.size() > 1 && names.size() < materials.size()) {
+            // An over-capacity request has no native preset for the extra slots.
+            request.erase("native_filament_profile_names");
+        } else if (names.is_array() && !names.empty() && names.size() != materials.size()) {
             json logical = json::array();
             for (std::size_t slot = 0; slot < materials.size(); ++slot) {
                 logical.push_back(names.at(names.size() == 1 ? 0 : slot));

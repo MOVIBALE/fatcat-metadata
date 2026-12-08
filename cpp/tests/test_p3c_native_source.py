@@ -248,6 +248,56 @@ class P3CNativeSourceTests(unittest.TestCase):
                                 units = (count - tools + 3) // 4
                                 self.assertEqual(project["extruder_ams_count"], [f"1#0|4#{units}"])
 
+    def test_external_ams_capacity_boundary(self):
+        for machine, first_ams_count, maximum in (("p3c", 11, 23), ("h3c", 13, 25)):
+            for count, inventory in ((first_ams_count, "1#0|4#1"),
+                                     (maximum, "1#0|4#4"), (maximum + 1, None)):
+                with self.subTest(machine=machine, count=count):
+                    selected = request(kinds=["PLA"] * count)
+                    selected.update(machine_uid=f"bambu-lab:{machine}", build_plate_uid="plate:supertack")
+                    plan = fatcat.resolve_project_materials(selected)
+                    if inventory is not None:
+                        self.assertTrue(plan["ready"])
+                        self.assertEqual(plan["issues"], [])
+                        project = fatcat.compose_project_settings(selected)["project_settings"]
+                        self.assertEqual(len(project["filament_settings_id"]), count)
+                        self.assertEqual(project["extruder_ams_count"], [inventory])
+                    else:
+                        self.assertFalse(plan["ready"])
+                        issue, = plan["issues"]
+                        self.assertEqual(issue["code"], "tool_capacity_exceeded")
+                        self.assertIsNone(issue["material_index"])
+                        self.assertIn(str(maximum), issue["message"])
+                        with self.assertRaises(fatcat.ProjectValidationError):
+                            fatcat.compose_project_settings(selected)
+
+    def test_imported_project_cannot_exceed_external_ams_capacity(self):
+        selected = request(kinds=["PLA"] * 24)
+        at_limit = {**selected, "source_materials": selected["source_materials"][:23]}
+        project = fatcat.compose_project_settings(at_limit)["project_settings"]
+        overrides = {key: value for key, value in selected.items() if key != "project_source"}
+        overrides.update(hardware_mode="preserve_source", filament_slot_mode="compact",
+                         filament_source_slots=[*range(23), 22])
+        with self.assertRaisesRegex(fatcat.ProjectValidationError, "23"):
+            fatcat.compose_project_settings(project, overrides)
+
+    def test_prusa_fixed_tool_capacity_with_native_profile_names(self):
+        selected = request(kinds=["PLA"] * 6)
+        names = ["Prusament PLA @XL 0.4"] * 5
+        selected.update(slicer_id="PrusaSlicer", application_version="3.0.0-alpha15",
+                        machine_uid="prusa:xl-5t", build_plate_uid="prusa-sheet:satin",
+                        native_filament_profile_names=names)
+        plan = fatcat.resolve_project_materials(selected)
+        self.assertFalse(plan["ready"])
+        issue, = plan["issues"]
+        self.assertEqual(issue["code"], "tool_capacity_exceeded")
+        self.assertIsNone(issue["material_index"])
+        selected["source_materials"].pop()
+        self.assertTrue(fatcat.resolve_project_materials(selected)["ready"])
+        selected["native_filament_profile_names"] = names[:-1]
+        with self.assertRaisesRegex(ValueError, "match native capacity"):
+            fatcat.resolve_project_materials(selected)
+
     def test_fixed_tool_capacity_reports_a_group_issue(self):
         for slicer, version, machine, limit in (
             ("SnapmakerOrca", "2.4.2", "snapmaker:u1", 4),

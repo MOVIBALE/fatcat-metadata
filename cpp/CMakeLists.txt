@@ -87,7 +87,7 @@ if(NOT tinyxml2_FOUND)
     )
     # Populate only the two tinyxml2 source files.  Adding its upstream
     # subdirectory would also install its static library and CMake package into
-    # our wheel, while the core only needs a private build target.
+    # the wheel, while the core only needs a private build target.
     if(POLICY CMP0169)
         cmake_policy(PUSH)
         cmake_policy(SET CMP0169 OLD)

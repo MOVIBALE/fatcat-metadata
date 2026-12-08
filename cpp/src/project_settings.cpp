@@ -955,9 +955,12 @@ json effective_summary(const json &project, const std::string &material_mode,
 
 json metadata_result(const json &project, const json &dialect,
                      const json &plate, json wipe_tower_dialect, json summary) {
-    if (const auto capacity = detail::material_slot_tool_limit(project);
-        capacity && project.at("filament_settings_id").size() > *capacity) {
-        invalid("selected material slots exceed the " + std::to_string(*capacity) + " physical tools");
+    const auto slots = project.at("filament_settings_id").size();
+    if (const auto limit = detail::material_slot_tool_limit(project); limit && slots > *limit) {
+        const auto tools = detail::hotend_tool_capacity(project);
+        const auto issue = detail::tool_capacity_issue(plate, slots, *limit, tools && *limit > *tools);
+        const json detail = {{"ready", false}, {"issues", json::array({issue})}};
+        throw ProjectSettingsError(issue.at("message").get<std::string>(), detail.dump());
     }
     json defaults = {
         {"plate_value", required_string(plate, "plate_value", "build plate")},
