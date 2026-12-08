@@ -210,20 +210,61 @@ class P3CNativeSourceTests(unittest.TestCase):
             self.assertTrue(profiles, uid)
 
     def test_independent_coating_consumes_a_slot_and_preserves_each_thermal_group(self):
-        petg = request(kinds=["PETG"])
-        pla = request()
-        single = [fatcat.compose_project_settings(r)["project_settings"] for r in (petg, pla)]
-        joined = request(kinds=["PETG"] * 6 + ["PLA"])
-        settings = fatcat.compose_project_settings(joined)["project_settings"]
-        for key in ("filament_settings_id", "filament_type", "nozzle_temperature",
-                    "filament_flow_ratio", "filament_dev_ams_drying_ams_limitations"):
-            self.assertEqual(settings[key], single[0][key] * 6 + single[1][key], key)
-        overflow = request(kinds=["PETG"] * 7 + ["PLA"])
-        plan = fatcat.resolve_project_materials(overflow)
-        self.assertFalse(plan["ready"])
-        self.assertIn("tool_capacity_exceeded", [issue["code"] for issue in plan["issues"]])
-        with self.assertRaisesRegex(fatcat.ProjectValidationError, "8 material slots for 7 physical tools"):
-            fatcat.compose_project_settings(overflow)
+        for machine in ("p3c", "h2d"):
+            with self.subTest(machine=machine):
+                def settings(kinds):
+                    selected = request(kinds=kinds)
+                    selected["machine_uid"] = f"bambu-lab:{machine}"
+                    return fatcat.compose_project_settings(selected)["project_settings"]
+
+                petg, pla = settings(["PETG"]), settings(["PLA"])
+                joined = settings(["PETG"] * 7 + ["PLA"])
+                for key in ("filament_settings_id", "filament_type", "nozzle_temperature",
+                            "filament_flow_ratio", "filament_dev_ams_drying_ams_limitations"):
+                    self.assertEqual(joined[key], petg[key] * 7 + pla[key], key)
+                self.assertEqual(joined["enable_prime_tower"], "1")
+
+    def test_ams_material_slots_are_independent_of_installed_tools(self):
+        for machine, diameters, tools in (
+            ("p3c", ("0.2", "0.4"), 7), ("h3c", ("0.2", "0.4"), 9),
+            ("h2c", ("0.4",), None), ("h2d", ("0.4",), None),
+        ):
+            for diameter in diameters:
+                for count in (8, 12, 16):
+                    with self.subTest(machine=machine, diameter=diameter, count=count):
+                        selected = request(diameter, ["PLA"] * count)
+                        selected["machine_uid"] = f"bambu-lab:{machine}"
+                        selected["build_plate_uid"] = "plate:supertack"
+                        selected["source_materials"][-1].update(name="Transparent Coating", colour="#E0E0E0")
+                        plan = fatcat.resolve_project_materials(selected)
+                        self.assertEqual(plan["issues"], [])
+                        self.assertTrue(plan["ready"])
+                        project = fatcat.compose_project_settings(selected)["project_settings"]
+                        self.assertEqual(len(project["filament_settings_id"]), count)
+                        self.assertEqual(project["filament_colour"][-1], "#E0E0E0")
+                        if tools is not None:
+                            self.assertEqual(project["extruder_nozzle_count"], [str(tools)])
+                            if count > tools:
+                                units = (count - tools + 3) // 4
+                                self.assertEqual(project["extruder_ams_count"], [f"1#0|4#{units}"])
+
+    def test_fixed_tool_capacity_reports_a_group_issue(self):
+        for slicer, version, machine, limit in (
+            ("SnapmakerOrca", "2.4.2", "snapmaker:u1", 4),
+            ("OrcaSlicer", "2.5.3", "snapmaker:u1", 4),
+            ("PrusaSlicer", "3.0.0-alpha15", "prusa:xl-5t", 5),
+        ):
+            with self.subTest(slicer=slicer, machine=machine):
+                selected = request(kinds=["PLA"] * (limit + 1))
+                selected.update(slicer_id=slicer, application_version=version, machine_uid=machine)
+                plan = fatcat.resolve_project_materials(selected)
+                self.assertFalse(plan["ready"])
+                issue, = plan["issues"]
+                self.assertEqual(issue["code"], "tool_capacity_exceeded")
+                self.assertIsNone(issue["material_index"])
+                self.assertIn(f"{limit} physical tools", issue["message"])
+                with self.assertRaises(ValueError):
+                    fatcat.compose_project_settings(selected)
 
     def test_generic_petg_uses_native_fin_temperature_default_beside_pla(self):
         mixed = request(kinds=["PLA", "PETG"])

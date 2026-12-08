@@ -8,6 +8,7 @@ namespace fatcat::detail {
 
 // Upper physical head ID for a single-extruder changer, including unoccupied slots.
 std::optional<std::size_t> hotend_tool_capacity(const nlohmann::json &project);
+std::optional<std::size_t> material_slot_tool_limit(const nlohmann::json &project);
 // Complete the Bambu per-slot inventory and return installed physical slots with their volume types.
 std::map<std::size_t, std::size_t> normalize_hotend_inventory(nlohmann::json &project, std::size_t capacity);
 
