@@ -386,6 +386,40 @@ std::optional<std::size_t> hotend_tool_capacity(const json &project) {
     return capacity > 1 ? std::optional(capacity) : std::nullopt;
 }
 
+std::optional<std::size_t> material_slot_tool_limit(const json &project) {
+    const auto ams_nozzles = project.find("ams_nozzle_idx");
+    const auto ams_nozzle = ams_nozzles != project.end() && ams_nozzles->is_array() &&
+        !ams_nozzles->empty() ? native_index(ams_nozzles->front()) : std::nullopt;
+    if (const auto changer = hotend_tool_capacity(project)) {
+        // The nozzle changer supports at most four external AMS units in total.
+        constexpr std::size_t max_ams_units = 4;
+        if (ams_nozzle && *ams_nozzle < *changer) {
+            constexpr auto extra_slots = max_ams_units * slots_per_ams;
+            return std::min(*changer, std::numeric_limits<std::size_t>::max() - extra_slots) + extra_slots;
+        }
+        return changer;
+    }
+    if (ams_nozzle) return {};
+
+    const auto diameters = project.find("nozzle_diameter");
+    const auto shared_feeder = project.find("single_extruder_multi_material");
+    if (diameters != project.end() && diameters->is_array() && diameters->size() > 1 &&
+        shared_feeder != project.end() &&
+        (*shared_feeder == "0" || *shared_feeder == false || *shared_feeder == 0)) {
+        return diameters->size();
+    }
+    return {};
+}
+
+json tool_capacity_issue(const json &plate, std::size_t slots, std::size_t limit, bool includes_ams) {
+    const auto message = "Selected " + std::to_string(slots) + " material slots for " +
+        (includes_ams ? "a capacity of " + std::to_string(limit) + " with external AMS"
+                      : std::to_string(limit) + " physical tools");
+    return {{"code", "tool_capacity_exceeded"}, {"material_index", nullptr},
+            {"material_name", ""}, {"material_type", ""},
+            {"build_plate_uid", plate.at("build_plate_uid")}, {"message", message}};
+}
+
 std::map<std::size_t, std::size_t> normalize_hotend_inventory(json &project, std::size_t capacity) {
     // The changer predicate also accepts typed JSON inputs. Emit Bambu's native option encoding.
     project["handle_hotend_as_extruder"] = "1";

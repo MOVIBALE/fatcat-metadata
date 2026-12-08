@@ -60,9 +60,9 @@ Bambu Lab P3C supports 0.2, 0.4, 0.6 and 0.8 mm nozzles and up to seven SwapTek 
 Prebuilt wheels cover 64-bit CPython `3.12`–`3.14` on Windows x64, macOS 14+ (Apple Silicon), and Linux x86-64 (glibc 2.28+):
 
 ```bash
-python -m pip install --only-binary=:all: fatcat-metadata==0.1.12
+python -m pip install --only-binary=:all: fatcat-metadata==0.1.13
 # Or with the optional neroued-3mf writer for runnable 3MF examples:
-python -m pip install "fatcat-metadata[examples]==0.1.12"
+python -m pip install "fatcat-metadata[examples]==0.1.13"
 ```
 
 To build from source on other platforms (requires a C++17 compiler, CMake 3.18+, and Python 3.12–3.14):

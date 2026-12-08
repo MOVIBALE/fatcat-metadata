@@ -705,6 +705,12 @@ void resolve_source_group_sizes(detail::MaterialContext &materials, const json &
     }
 }
 
+void reject_tool_overflow(json &selection, const json &plate, std::size_t slots,
+                          std::size_t limit, bool includes_ams = false) {
+    selection["ready"] = false;
+    selection["issues"].push_back(detail::tool_capacity_issue(plate, slots, limit, includes_ams));
+}
+
 json compose_builtin_project(const json &input_request, const json &canonical,
                              const json &target, const std::filesystem::path &data_root,
                              bool material_selection_only = false) {
@@ -833,11 +839,10 @@ json compose_builtin_project(const json &input_request, const json &canonical,
         }
     }
     const auto tool_capacity = detail::hotend_tool_capacity(machine);
-    if (tool_capacity && materials.size() > *tool_capacity) {
-        selection["ready"] = false;
-        selection["issues"].push_back({{"code", "tool_capacity_exceeded"},
-            {"message", "Selected " + std::to_string(materials.size()) + " material slots for " +
-                std::to_string(*tool_capacity) + " physical tools"}});
+    if (const auto limit = detail::material_slot_tool_limit(machine);
+        limit && materials.size() > *limit) {
+        reject_tool_overflow(selection, plate, materials.size(), *limit,
+                             tool_capacity && *limit > *tool_capacity);
     }
     json material_settings = json::object();
     if (selection.at("ready").get<bool>() && retained_materials) {
@@ -901,6 +906,12 @@ json compose_builtin_project(const json &input_request, const json &canonical,
             stats += type + "#" + std::to_string(count);
         }
         project["extruder_nozzle_stats"] = json::array({stats});
+    }
+    if (tool_capacity && materials.size() > *tool_capacity && !project.contains("extruder_ams_count")) {
+        // Offline automatic mapping needs the AMS inventory to share its nozzle.
+        const auto overflow = materials.size() - *tool_capacity;
+        const auto units = 1 + (overflow - 1) / detail::slots_per_ams;
+        project["extruder_ams_count"] = json::array({"1#0|4#" + std::to_string(units)});
     }
 
     for (const auto *key : {"printer_model", "nozzle_diameter"}) {
@@ -1124,7 +1135,7 @@ json material_choices(const json &source, const json &target, const json &plates
 json resolve_prusa_materials(const json &input, const json &target,
                             const std::filesystem::path &source_root) {
     auto request = input;
-    detail::prusa::validate_builtin_material_selection(request, target, source_root);
+    const auto overflow = detail::prusa::validate_builtin_material_selection(request, target, source_root);
     auto source = detail::prusa::options(request, target, source_root);
     const auto &materials = required_array(request, "source_materials", "material selection");
     const auto &plates = source.at("build_plates");
@@ -1142,7 +1153,10 @@ json resolve_prusa_materials(const json &input, const json &target,
     // Preserve that public contract while resolving the caller's logical slots.
     if (request.contains("native_filament_profile_names")) {
         const auto names = request.at("native_filament_profile_names");
-        if (names.is_array() && !names.empty() && names.size() != materials.size()) {
+        if (overflow && names.size() > 1 && names.size() < materials.size()) {
+            // An over-capacity request has no native preset for the extra slots.
+            request.erase("native_filament_profile_names");
+        } else if (names.is_array() && !names.empty() && names.size() != materials.size()) {
             json logical = json::array();
             for (std::size_t slot = 0; slot < materials.size(); ++slot) {
                 logical.push_back(names.at(names.size() == 1 ? 0 : slot));
@@ -1150,8 +1164,10 @@ json resolve_prusa_materials(const json &input, const json &target,
             request["native_filament_profile_names"] = std::move(logical);
         }
     }
-    return detail::resolve_native_material_selection(
+    auto selection = detail::resolve_native_material_selection(
         request, source, target, materials, plate, profiles, plates);
+    if (overflow) reject_tool_overflow(selection, plate, materials.size(), *overflow);
+    return selection;
 }
 
 }  // namespace

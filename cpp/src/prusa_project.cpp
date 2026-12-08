@@ -535,16 +535,26 @@ json options(const json &request, const json &target, const std::filesystem::pat
     return result;
 }
 
-void validate_builtin_material_selection(const json &request, const json &target,
-                                        const std::filesystem::path &source_root) {
+std::optional<std::size_t> validate_builtin_material_selection(
+        const json &request, const json &target, const std::filesystem::path &source_root) {
     check_identity(request, target);
     const auto data = read_catalog(source_root);
     const auto &row = source_row(data, request);
     auto project = normalized_project(source_config(data, row));
-    check_presets(container(project), request);
+    const auto &box = container(project);
+    check_presets(box, request);
+    const auto &preset = box.at("preset");
+    const auto &hardware = preset.at("hw_config");
+    const auto tools = hardware.at("tool_count").get<std::size_t>();
+    const auto palette = request.find("source_materials");
+    if (tools > 1 && preset.at("materials").size() == tools &&
+        palette != request.end() && palette->is_array() && palette->size() > tools) {
+        return tools;
+    }
     // Validate with the existing material composer on an isolated configuration.
     // Capacity, source slots and native values therefore have one contract.
     apply_materials(project, request, target);
+    return {};
 }
 
 json compose_builtin(const json &request, const json &target, const std::filesystem::path &source_root) {
