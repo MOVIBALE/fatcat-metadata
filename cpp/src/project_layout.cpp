@@ -387,6 +387,7 @@ std::optional<std::size_t> hotend_tool_capacity(const json &project) {
 }
 
 std::optional<std::size_t> material_slot_tool_limit(const json &project) {
+    if (project.value("printer_model", std::string()) == "Snapmaker U1") return {};
     const auto ams_nozzles = project.find("ams_nozzle_idx");
     const auto ams_nozzle = ams_nozzles != project.end() && ams_nozzles->is_array() &&
         !ams_nozzles->empty() ? native_index(ams_nozzles->front()) : std::nullopt;

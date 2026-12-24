@@ -2913,6 +2913,7 @@
   ],
   "package_dialect": {
     "wipe_tower_placement": {
+      "rib_body_geometry": "square_from_planned_depth",
       "native_defaults": {
         "prime_volume": "45",
         "wipe_tower_wall_type": "rib",

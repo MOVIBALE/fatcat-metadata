@@ -19,6 +19,19 @@ def request(diameter="0.4", kinds=("PLA",)):
     }
 
 
+def snapmaker_u1_request(count, slicer="SnapmakerOrca", application_version="2.4.2"):
+    return {
+        "project_source": "fatcat_native", "slicer_id": slicer,
+        "application_version": application_version, "machine_uid": "snapmaker:u1",
+        "nozzle_uid": "nozzle:0.4mm", "build_plate_uid": "plate:textured-pei",
+        "source_materials": [
+            {"name": f"U1 Colour {index + 1}", "material_type": "PLA",
+             "colour": f"#{(index * 0x123457 + 0x102030) & 0xFFFFFF:06X}"}
+            for index in range(count)
+        ],
+    }
+
+
 def inventory_model_requests(project):
     single = model_request("BambuStudio", "02.09.02.62")
     single["parts"][1]["material_index"] = 1
@@ -281,6 +294,32 @@ class P3CNativeSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(fatcat.ProjectValidationError, "23"):
             fatcat.compose_project_settings(project, overrides)
 
+    def test_snapmaker_u1_keeps_four_physical_tools_with_unlimited_material_slots(self):
+        for slicer, version in (("SnapmakerOrca", "2.4.2"), ("OrcaSlicer", "2.5.3")):
+            for count in (4, 8, 16, 32):
+                with self.subTest(slicer=slicer, count=count):
+                    selected = snapmaker_u1_request(count, slicer, version)
+                    plan = fatcat.resolve_project_materials(selected)
+                    self.assertTrue(plan["ready"], plan["issues"])
+                    self.assertEqual(plan["issues"], [])
+                    project = fatcat.compose_project_settings(selected)["project_settings"]
+                    for key in ("filament_settings_id", "filament_colour", "filament_type",
+                                "filament_vendor"):
+                        self.assertEqual(len(project[key]), count, key)
+                    expected_temperature_slots = count if slicer == "SnapmakerOrca" else count * 2
+                    self.assertEqual(len(project["nozzle_temperature"]), expected_temperature_slots)
+                    if slicer == "OrcaSlicer":
+                        self.assertEqual(
+                            len(project["flush_volumes_matrix"]),
+                            len(project["flush_volumes_vector"]) ** 2,
+                        )
+                    self.assertEqual(len(project["nozzle_diameter"]), 4)
+                    self.assertEqual(len(project["extruder_colour"]), 4)
+                    self.assertEqual(len(project["extruder_offset"]), 4)
+                    self.assertEqual(project["single_extruder_multi_material"], "0")
+                    self.assertEqual(project["enable_prime_tower"], "1")
+                    self.assertGreater(float(project["prime_tower_width"]), 0)
+
     def test_prusa_fixed_tool_capacity_with_native_profile_names(self):
         selected = request(kinds=["PLA"] * 6)
         names = ["Prusament PLA @XL 0.4"] * 5
@@ -300,8 +339,6 @@ class P3CNativeSourceTests(unittest.TestCase):
 
     def test_fixed_tool_capacity_reports_a_group_issue(self):
         for slicer, version, machine, limit in (
-            ("SnapmakerOrca", "2.4.2", "snapmaker:u1", 4),
-            ("OrcaSlicer", "2.5.3", "snapmaker:u1", 4),
             ("PrusaSlicer", "3.0.0-alpha15", "prusa:xl-5t", 5),
         ):
             with self.subTest(slicer=slicer, machine=machine):
